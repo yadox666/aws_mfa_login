@@ -646,13 +646,16 @@ def save_mfa_credentials(profile: str, credentials_data: Dict):
     return mfa_profile
 
 
-def authenticate_profile(profile: str, force: bool = False, 
-                         duration: int = DEFAULT_SESSION_DURATION) -> bool:
+def authenticate_profile(profile: str, force: bool = False,
+                         duration: int = DEFAULT_SESSION_DURATION,
+                         allow_skip: bool = False):
     """Authenticate a single profile with MFA.
-    
+
     Args:
         profile: The long-term profile name (e.g., 'prod-long-term')
-    
+        allow_skip: When True, user may type 'skip' at the MFA prompt to jump
+                    to the next account. Returns None when skipped.
+
     Displays the short name (e.g., 'prod') and creates MFA session under that name.
     """
     display_name = get_display_name(profile)
@@ -683,20 +686,27 @@ def authenticate_profile(profile: str, force: bool = False,
     for attempt in range(1, MFA_MAX_ATTEMPTS + 1):
         # Get and validate MFA token format before attempting login
         while True:
-            prompt = f"{Colors.YELLOW}Enter MFA token for {display_name}: {Colors.ENDC}"
+            if attempt == 1 and allow_skip:
+                print(f"{Colors.CYAN}  (type 'skip' to jump to next account){Colors.ENDC}")
             if attempt > 1:
                 prompt = f"{Colors.YELLOW}Retry MFA token for {display_name} ({attempt}/{MFA_MAX_ATTEMPTS}): {Colors.ENDC}"
-            
+            else:
+                prompt = f"{Colors.YELLOW}Enter MFA token for {display_name}: {Colors.ENDC}"
+
             mfa_token = input(prompt).strip()
-            
+
+            if allow_skip and mfa_token.lower() == "skip":
+                print_warning(f"Skipping {display_name}")
+                return None
+
             if not mfa_token:
                 print_error("MFA token is required")
                 continue
-            
+
             if not mfa_token.isdigit() or len(mfa_token) != MFA_TOKEN_LENGTH:
                 print_error(f"MFA token must be {MFA_TOKEN_LENGTH} digits")
                 continue
-            
+
             break
         
         hours, remainder = divmod(duration, 3600)
@@ -883,8 +893,11 @@ Examples:
     
     for profile in profiles:
         try:
-            result = authenticate_profile(profile, args.force, args.duration)
-            if result:
+            result = authenticate_profile(profile, args.force, args.duration,
+                                          allow_skip=args.all)
+            if result is None:
+                skip_count += 1
+            elif result:
                 is_valid, _ = check_session_valid(profile)
                 if is_valid and not args.force:
                     skip_count += 1
