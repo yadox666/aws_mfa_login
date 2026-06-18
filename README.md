@@ -1,27 +1,237 @@
 # AWS MFA Authentication Manager
 
-A cross-platform Python CLI tool that simplifies managing MFA authentication across multiple AWS profiles. Authenticate all your AWS profiles with a single command. Supports macOS, Linux, and Windows.
+Manage MFA-backed AWS sessions across multiple profiles. This repository includes:
+
+- **Python CLI** (`aws_mfa_login.py`) — macOS, Linux, and Windows
+- **macOS menu bar app** (Swift) — [`macos/AWSMFALogin/`](macos/AWSMFALogin/)
+- **Windows tray app** (WPF / .NET 8) — [`windows/AWSMFALogin/`](windows/AWSMFALogin/)
+
+See **[Native apps (macOS & Windows)](#native-apps-macos--windows)** for tray/menu-bar features, settings, and AWS API behavior. The sections below on installation and configuration apply primarily to the **CLI** unless noted.
 
 ## Features
 
-- 🔐 **Multi-profile support** - Authenticate one, multiple, or all profiles at once
-- ⏱️ **Session tracking** - Automatically skips profiles with valid sessions
-- 🔍 **Config-based MFA** - Reads MFA device ARN from config or credentials file
-- 📁 **Clean organization** - Long-term keys in `{profile}-long-term`, MFA sessions in `{profile}`
-- 🎨 **Beautiful CLI** - Color-coded output with clear status indicators
-- ⚡ **Fast** - Only prompts for MFA when actually needed
-- 📝 **Logging** - Automatic logging to `output/` directory with daily log files
-- 🐛 **Debug mode** - Verbose output for troubleshooting with `--debug`
-- 🔑 **Key age monitoring** - Displays access key age and warns when rotation is needed
-- 🔄 **Automatic key rotation** - Offers to create new keys, update credentials, and deactivate old keys
-- 🗑️ **Key management** - Interactive prompts to deactivate or delete extra access keys
-- 👤 **User info display** - Shows IAM username and account ID after successful login
+Features shared by all three tools unless noted.
+
+### Core (CLI + macOS + Windows)
+
+- 🔐 **Multi-profile support** — sign in to one, several, or all profiles at once
+- ⏱️ **Session tracking** — skips profiles that already have a valid, unexpired MFA session
+- 📁 **Profile naming convention** — long-term keys in `{profile}-long-term`, MFA session in `{profile}`
+- 🔑 **Key age monitoring** — shows access key age, warns when rotation threshold is near (default 365 days)
+- 🔄 **Key rotation** — creates a new key, updates credentials, deactivates the old key, backs it up to `credentials.deactivated`
+- 🗑️ **Extra key cleanup** — policy for extra IAM keys: ask / deactivate / delete (unified with rotation flow)
+- 👤 **Identity display** — shows IAM username and account ID after successful login
+- 📝 **Logging** — daily log files, no secrets written (CLI: `output/`; apps: platform app-support path)
+
+### Native apps only (macOS + Windows)
+
+- 🟢 **Live session status** — per-account icons: active (✓), inactive (○), expired (⚠)
+- 🔍 **MFA auto-discovery** — calls `iam:ListMFADevices` when `aws_mfa_device` is missing; TOTP-only (virtual / hardware OTP); U2F and WebAuthn rejected with a clear message; discovered ARN cached
+- 🖊️ **Edit credentials file** — creates `~/.aws/credentials` from a template if missing, opens in your editor; blocks sign-in until placeholders are replaced
+- 🔔 **OS notifications** — expiring / expired sessions and rotation warnings; click to trigger sign-in
+- ⏰ **Auto sign-in on expire** — optional: opens the MFA panel the moment a session expires
+- 🌐 **Open AWS Console** — browser deep-link to `https://<accountId>.signin.aws.amazon.com/console` (no credentials in URL)
+- 🔁 **Runs at login** — enabled automatically on first launch (macOS Login Items / Windows `Run` key)
+- 🛡️ **Single instance** — a new launch replaces any older running instance
+
+### Python CLI only
+
+- 🎨 **Color-coded output** — clear status indicators in the terminal
+- 🐛 **Debug mode** — verbose output with `--debug`
 
 ## Requirements
 
 - Python 3.7+
 - macOS, Linux, or Windows
 - boto3
+
+## macOS menu bar app (Swift)
+
+Native menu bar utility under [`macos/AWSMFALogin/`](macos/AWSMFALogin/) — same profile layout and STS session model as the CLI. Feature list: **[Native apps](#native-apps-macos--windows)**. Logs: `~/Library/Application Support/AWSMFALogin/logs/` (no secrets).
+
+**Requirements:** macOS 14+, Swift toolchain or Xcode (SPM resolves [Soto](https://github.com/soto-project/soto) for STS/IAM).
+
+```bash
+cd macos/AWSMFALogin
+swift build -c release
+# Run the bare executable:
+open .build/release/AWSMFALogin   # or: swift run -c release AWSMFALogin
+```
+
+### `.app` bundle (icon + Finder-ready)
+
+From [`macos/AWSMFALogin/scripts/make-app-bundle.sh`](macos/AWSMFALogin/scripts/make-app-bundle.sh):
+
+```bash
+cd macos/AWSMFALogin
+./scripts/make-app-bundle.sh
+open "dist/AWS-MFA-Login.app"
+```
+
+This builds **`dist/AWS-MFA-Login.app`** with **`AppResources/Info.plist`**, **`AppIcon.icns`** (generated from **`AppResources/AppIconSource.png`** via `sips`/`iconutil`), **`LSUIElement`** (menu bar only — no Dock tile when running), and an **adhoc `codesign -`** so Gatekeeper is less likely to block casual local testing. First launch may still require **System Settings → Privacy & Security → Open Anyway** if macOS flags an unrecognized developer. To use a different on-disk name (including spaces), run **`APP_NAME='My Custom Name' ./scripts/make-app-bundle.sh`** — the script appends **`.app`** automatically.
+
+#### Target architecture (Apple Silicon, Intel, or universal)
+
+`swift build` compiles for the **host** architecture by default, so a build made on
+Apple Silicon is **arm64-only** and will **not launch on an Intel Mac**. Use the **`ARCH`**
+variable to control this (supported by both `make-app-bundle.sh` and `make-installer-pkg.sh`):
+
+```bash
+cd macos/AWSMFALogin
+ARCH=x86_64    ./scripts/make-app-bundle.sh   # → dist/AWS-MFA-Login-Intel.app      (legacy Intel)
+ARCH=universal ./scripts/make-app-bundle.sh   # → dist/AWS-MFA-Login-Universal.app  (Intel + Apple Silicon)
+./scripts/make-app-bundle.sh                  # → dist/AWS-MFA-Login.app            (host arch, default)
+```
+
+| `ARCH` | Output bundle | Runs on |
+|---|---|---|
+| *(unset)* / `native` / `arm64` | `AWS-MFA-Login.app` | Host arch (Apple Silicon if built there) |
+| `x86_64` | `AWS-MFA-Login-Intel.app` | **Intel Macs** (2018–2020 models on **macOS 14 Sonoma or later**) |
+| `universal` | `AWS-MFA-Login-Universal.app` | Both Intel and Apple Silicon (Sonoma+) |
+
+The arch suffix keeps the artifacts side-by-side in `dist/` so a "legacy" Intel build never
+clobbers the default one. All builds keep the **macOS 14 (Sonoma)** minimum from
+`Package.swift` / `LSMinimumSystemVersion`, so Intel Macs too old for Sonoma are still out of
+scope. `ARCH` works the same way for the `.pkg` installer (`ARCH=x86_64 ./scripts/make-installer-pkg.sh` → `dist/AWS-MFA-Login-Intel.pkg`).
+
+#### Release zips (both architectures at once)
+
+To produce ready-to-distribute archives for **both** Apple Silicon and Intel in one shot, use
+[`scripts/make-release-zips.sh`](macos/AWSMFALogin/scripts/make-release-zips.sh):
+
+```bash
+cd macos/AWSMFALogin
+./scripts/make-release-zips.sh
+```
+
+This builds the **arm64** and **x86_64** bundles and writes one `.zip` per architecture into
+`dist/`, with the **version**, **OS**, and **architecture** baked into each filename:
+
+```
+dist/AWS-MFA-Login-1.8.0-macos-arm64.zip    (Apple Silicon)
+dist/AWS-MFA-Login-1.8.0-macos-x86_64.zip   (Intel — 2018–2020 Macs on Sonoma+)
+```
+
+Both archives contain a clean inner **`AWS-MFA-Login.app`** (no arch suffix) so users always see
+the same app name. The version is read from the repo-root **`VERSION`** file. Archives are created
+with `ditto -c -k --keepParent`, which preserves the bundle’s symlinks and code signature
+(unlike a plain `zip`). Override the set of architectures with `ARCHES="arm64"` (or `"x86_64"`),
+or the inner app name with `APP_NAME=...`.
+
+Use **Sign in to all profiles…** when you want the same “skip” behavior as `aws_mfa_login.py --all`.
+
+### Installer `.pkg` (Applications + bundled README)
+
+From [`macos/AWSMFALogin/scripts/make-installer-pkg.sh`](macos/AWSMFALogin/scripts/make-installer-pkg.sh):
+
+```bash
+cd macos/AWSMFALogin
+./scripts/make-installer-pkg.sh
+```
+
+This runs **`make-app-bundle.sh`**, copies the repo **`README.md`** and an **`INSTALL_NOTE.txt`** into **`AWS-MFA-Login.app/Contents/Resources/`**, re-signs the bundle (adhoc), and writes **`dist/AWS-MFA-Login.pkg`**. Double-click the **`.pkg`** and enter an administrator password to install the app into **`/Applications`** — you do **not** need to drag the app there yourself. After install, open **Applications → AWS-MFA-Login**; the note also explains that the app lives in the **menu bar** (key icon). Override the bundle name with **`APP_NAME='MyName'`** if needed (same as `make-app-bundle.sh`).
+
+## Windows tray app (.NET 8 / WPF)
+
+Native tray utility under [`windows/AWSMFALogin/`](windows/AWSMFALogin/) — parity with the macOS app. More detail: **[Native apps](#native-apps-macos--windows)** and [`windows/AWSMFALogin/README.md`](windows/AWSMFALogin/README.md). Logs: `%LOCALAPPDATA%\AWSMFALogin\logs\`. Preferences: `%LOCALAPPDATA%\AWSMFALogin\settings.json`.
+
+**Requirements:** Windows 10/11 (x64), [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) to build, and PowerShell 7+ (`pwsh`). End users do **not** need .NET installed because the build is published self-contained. Optional: [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) for the installer.
+
+```powershell
+cd windows\AWSMFALogin
+dotnet restore
+dotnet build -c Release
+# Or run during development:
+dotnet run -c Release
+```
+
+### Self-contained `.exe` (single file, no .NET dependency)
+
+From [`windows/AWSMFALogin/scripts/build-app.ps1`](windows/AWSMFALogin/scripts/build-app.ps1):
+
+```powershell
+cd windows\AWSMFALogin
+pwsh -File scripts\build-app.ps1
+```
+
+This produces **`dist\AWSMFALogin.exe`** — a single, self-contained executable that bundles the .NET runtime. The script also generates **`AppResources\AppIcon.ico`** from the bundled **`AppResources\AppIconSource.png`** using PowerShell + `System.Drawing.Common` so no external image tools are required. Double-click the EXE to launch; the app lives in the **system tray** (key icon near the clock) and there is no taskbar window.
+
+Use **Sign in to all profiles…** when you want the same "skip" behavior as `aws_mfa_login.py --all`.
+
+### Installer `.exe` (Inno Setup, per-user, no admin)
+
+From [`windows/AWSMFALogin/scripts/make-installer.ps1`](windows/AWSMFALogin/scripts/make-installer.ps1):
+
+```powershell
+cd windows\AWSMFALogin
+pwsh -File scripts\make-installer.ps1
+```
+
+This runs **`build-app.ps1`**, then compiles **`installer\AWSMFALogin.iss`** with Inno Setup to produce **`dist\AWSMFALogin-Setup.exe`**. The installer **does not require administrator rights** — it installs into `%LOCALAPPDATA%\Programs\AWSMFALogin\` (per-user). It bundles this **`README.md`** as a side-car file and offers an optional install task to enable **Open at Login** by writing to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The uninstaller cleans up `%LOCALAPPDATA%\AWSMFALogin\` (settings + logs) but leaves your `~/.aws` files alone.
+
+### Bumping the marketing version
+
+The repo has a **single source of truth** for the marketing version: the **`VERSION`** file at the repo root (e.g. `1.6.6`). All three build paths read it automatically:
+
+- macOS — `make-app-bundle.sh` stamps **`CFBundleShortVersionString`** in `Info.plist` from `VERSION` before building. The build counter (`CFBundleVersion`) keeps auto-incrementing per build.
+- Windows .NET — `windows/AWSMFALogin/Directory.Build.props` reads `VERSION` and sets `Version`, `FileVersion`, `AssemblyVersion` (`.0`-suffixed where required).
+- Inno Setup installer — `installer/AWSMFALogin.iss` reads `VERSION` via the Inno preprocessor (`FileOpen` / `FileRead`) and uses it for `AppVersion`, `VersionInfoVersion`, and `OutputBaseFilename`.
+
+To cut a new release, edit **`VERSION`**, commit, and run the platform-specific build script. Both binaries and the installer will pick up the new value with no further edits.
+
+## Native apps (macOS & Windows)
+
+Both native apps share the same behavior. They read and write `~/.aws/credentials` and `~/.aws/config` (Windows: `%USERPROFILE%\.aws\`), use the **`{profile}-long-term`** / **`{profile}`** naming convention, and keep long-term keys unchanged while refreshing MFA session profiles via **`sts:GetSessionToken`**.
+
+### Menu and session status
+
+- **Tray / menu bar icon** — click to open the menu; credentials are re-read from disk on each open (and when the app becomes active on macOS).
+- **Status icons** per account — active session (✓), no session (○), expired session (⚠).
+- **Per-account submenu** — IAM user, account ID, access key age, and rotation warnings when metadata is available.
+- **Sign in** — enabled only when a new session is needed; disabled for already-active sessions.
+- **Force new session…** — only when the session is expired (not for accounts that were never signed in).
+- **Sign in to all profiles…** — same skip-on-valid-session behavior as `aws_mfa_login.py --all`.
+- **Open AWS Console…** — opens `https://<accountId>.signin.aws.amazon.com/console` in the default browser. No STS federation, no temporary credentials in the URL; the user signs in manually. Account ID comes from cached metadata or the MFA device ARN.
+- If **`~/.aws/credentials` is missing**, the menu shows a setup hint and **How to setup credentials** (Settings).
+
+### MFA sign-in flow
+
+- Compact MFA window with **profile name**, **account ID** (from MFA ARN), spaced 6-digit entry, and focus in the code field on open.
+- MFA window stays **above normal windows**; clicking the tray/menu icon again brings it to the front if buried.
+- **TOTP only** — virtual MFA (`arn:aws:iam::…:mfa/…`) and compatible hardware OTP. U2F, WebAuthn, and SMS devices are filtered out of auto-discovery and rejected if pasted manually.
+- **MFA device auto-discovery** — when `aws_mfa_device` / `mfa_serial` is not set, the app calls **`iam:ListMFADevices`** with long-term keys, picks the only TOTP device, or shows a picker if several exist. The chosen ARN is cached as **`aws_mfa_device`** in the long-term profile section. If the API returns no devices, sign-in fails with a clear message to enable MFA in the console. If IAM denies listing, the user is prompted to paste the TOTP ARN once (then cached).
+- **Sign-in success** — OS notification toast (not the first menu row).
+- Placeholder credentials (`AKIA_KEY_HERE`, etc.) block sign-in until replaced via **Settings → Edit credentials file**.
+
+### Settings (gear / Settings submenu)
+
+| Setting | Default | Notes |
+|---|---|---|
+| Open at Login | **on after first launch** (macOS Login Item / Windows `Run` key) | Can be turned off anytime |
+| MFA session duration | 12 h | 15 min – **129,000 s** (~35.8 h) |
+| Access key max age | 365 days | 1 – 365 |
+| Rotation warning window | 30 days | How early to warn before max age |
+| Extra IAM keys | Ask each time | Ask / Deactivate / Delete (also applies to the key replaced during rotation) |
+| Notifications → Enable expiry banners | on | OS toasts for expiring / expired sessions and rotation |
+| Notify before expiration | 15 min | 5 / 10 / 15 / 30 / 60 minutes |
+| Auto sign-in when session expires | off | Opens MFA panel when a session expires (throttled if user cancels) |
+| Edit credentials file | — | Creates `~/.aws/credentials` from template if missing, opens in default editor |
+| How to setup credentials | — | In-app help for `~/.aws` layout |
+| About | — | Marketing version from repo **`VERSION`** file; macOS also shows auto-incrementing build number |
+
+macOS: **Send test notification** under Notifications. **Open logs folder** in Settings.
+
+### Background behavior and AWS API usage
+
+- **Every 60 seconds** — re-reads `~/.aws/credentials` locally for session expiry, notification triggers, and menu state. **No AWS calls** on this timer.
+- **On user action** (menu open, app activate, after sign-in) — may refresh metadata (**`sts:GetCallerIdentity`**, **`iam:ListAccessKeys`**) with a **60 s throttle** per profile.
+- **During sign-in** — STS + IAM as needed (session token, optional rotation, extra keys, MFA discovery).
+- **Single instance** — launching a newer build terminates an older running instance (same app id).
+- Short-lived messages (e.g. console opened) use **OS notifications**, not the top menu row.
+
+### macOS distribution notes
+
+Adhoc **`codesign`** in `make-app-bundle.sh` is for local testing. For wider distribution without Gatekeeper warnings, use a **Developer ID** certificate, **notarization** (`notarytool`), and **stapling** — see Apple’s notarization docs. Users may still need **System Settings → Privacy & Security → Open Anyway** for unsigned builds.
 
 ## Installation
 
@@ -173,18 +383,14 @@ mfa_serial = arn:aws:iam::987654321098:mfa/dev-user
 
 ### MFA Serial Configuration
 
-The script looks for the MFA device ARN in local configuration files only:
+Supported field names (CLI and native apps):
 
-1. **Config file** (`~/.aws/config`) - checked first
-2. **Credentials file** (`~/.aws/credentials`) - checked second
+- `mfa_serial` — standard name
+- `aws_mfa_device` — preferred for native apps (auto-discovery writes here)
 
-Supported field names (for aws-mfa tool compatibility):
-- `mfa_serial` - standard name
-- `aws_mfa_device` - aws-mfa tool format
+**Python CLI** — looks in local files only (`~/.aws/config` first, then `~/.aws/credentials`). If not found, you are prompted manually. The CLI does **not** call AWS before MFA, to avoid CloudTrail events with long-term keys.
 
-If not found, you'll be prompted to enter it manually.
-
-> **Security note**: The script does NOT query AWS APIs before MFA authentication to avoid generating CloudTrail events with long-term credentials. All AWS API calls are made only after successful MFA login using the temporary session.
+**Native apps (macOS / Windows)** — same file lookup first. If the ARN is missing, they call **`iam:ListMFADevices`** (when permitted), cache the TOTP device as `aws_mfa_device`, or prompt once for a manual TOTP ARN. Only TOTP-compatible devices are accepted. See **[Native apps](#native-apps-macos--windows)**.
 
 ### Access Key Rotation Reminder
 
@@ -574,20 +780,26 @@ Enter MFA token for prod: 654321
 
 ### "No MFA device found for profile"
 
-The script couldn't find the MFA device ARN. Solutions:
+**CLI** — couldn't find the MFA ARN in config files. Add `mfa_serial` or `aws_mfa_device`, or enter it when prompted.
 
-1. Add `mfa_serial` to your credentials or config file:
-   ```ini
-   # In ~/.aws/credentials
-   [myprofile-long-term]
-   aws_access_key_id = AKIA...
-   aws_secret_access_key = ...
-   mfa_serial = arn:aws:iam::ACCOUNT_ID:mfa/USERNAME
-   ```
+**Native apps** — possible causes:
 
-2. Ensure the profile has IAM permissions to call `iam:GetUser` and `iam:ListMFADevices`
+1. **No MFA registered** — `ListMFADevices` returned empty. Enable a TOTP MFA device in IAM (Security credentials → MFA → Authenticator app).
+2. **Only U2F / WebAuthn / SMS** — add a virtual TOTP MFA; security keys cannot be used for `sts:GetSessionToken` token codes.
+3. **List denied** — paste the TOTP ARN once when prompted; it is cached as `aws_mfa_device`.
+4. **Placeholder credentials** — replace template values via **Settings → Edit credentials file**.
 
-3. Enter the MFA ARN manually when prompted
+Example:
+
+```ini
+# In ~/.aws/credentials
+[myprofile-long-term]
+aws_access_key_id = AKIA...
+aws_secret_access_key = ...
+aws_mfa_device = arn:aws:iam::ACCOUNT_ID:mfa/USERNAME
+```
+
+IAM permissions for auto-discovery and post-login checks: `iam:ListMFADevices`, `iam:GetUser`, `iam:ListAccessKeys` (and rotation actions if you use key rotation).
 
 ### "Access denied"
 

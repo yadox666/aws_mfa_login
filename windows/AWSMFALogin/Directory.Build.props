@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    Single-source-of-truth versioning. The `VERSION` file at the repo root holds
+    the marketing version (e.g. `1.6.6`). MSBuild reads it once at evaluation
+    time and stamps `Version`, `FileVersion`, `AssemblyVersion` (the `.0` suffix
+    is required for the Win32 four-part fileversion convention). The Inno Setup
+    installer reads the same VERSION file via its preprocessor — see
+    `installer/AWSMFALogin.iss`.
+
+    If `VERSION` is missing for any reason (bad checkout, sandboxed build), we
+    fall back to `0.0.0` rather than fail the build, but log a hint via the
+    `_VersionWarning` target.
+  -->
+  <PropertyGroup>
+    <_VersionFile>$(MSBuildThisFileDirectory)..\..\VERSION</_VersionFile>
+    <AppVersion Condition="Exists('$(_VersionFile)')">$([System.IO.File]::ReadAllText('$(_VersionFile)').Trim())</AppVersion>
+    <AppVersion Condition="'$(AppVersion)' == ''">0.0.0</AppVersion>
+    <Version>$(AppVersion)</Version>
+    <FileVersion>$(AppVersion).0</FileVersion>
+    <AssemblyVersion>$(AppVersion).0</AssemblyVersion>
+  </PropertyGroup>
+
+  <Target Name="_VersionWarning" BeforeTargets="Build" Condition="!Exists('$(_VersionFile)')">
+    <Warning Text="VERSION file not found at $(_VersionFile); using fallback $(AppVersion)." />
+  </Target>
+</Project>

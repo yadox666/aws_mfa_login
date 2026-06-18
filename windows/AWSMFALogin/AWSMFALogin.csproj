@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AWSMFALogin</RootNamespace>
+    <AssemblyName>AWSMFALogin</AssemblyName>
+    <!-- Version / FileVersion / AssemblyVersion are populated by Directory.Build.props
+         from the shared VERSION file at the repo root. -->
+    <Product>AWS MFA Login</Product>
+    <Company>AWSMFALogin</Company>
+    <Copyright>MIT</Copyright>
+    <Description>System-tray helper that signs IAM users into multiple AWS profiles with MFA.</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Replaces the DPI entries that used to live in app.manifest (WFAC010 warning). -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Single-file publish friendly settings -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' AND '$(_IsPublishing)' == 'true'">win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <!-- Optional: only set the EXE icon when scripts/generate-icon.ps1 has produced AppResources/AppIcon.ico. -->
+  <PropertyGroup Condition="Exists('AppResources\AppIcon.ico')">
+    <ApplicationIcon>AppResources\AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.SecurityToken" Version="3.7.*" />
+    <PackageReference Include="AWSSDK.IdentityManagement" Version="3.7.*" />
+  </ItemGroup>
+
+  <!--
+    Embed the PNG icon source so the tray icon can be loaded at runtime via System.Drawing
+    (avoids needing an .ico produced on macOS).
+  -->
+  <ItemGroup>
+    <Resource Include="AppResources\AppIconSource.png" />
+  </ItemGroup>
+
+</Project>

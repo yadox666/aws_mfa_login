@@ -1,0 +1,111 @@
+<Window
+    x:Class="AWSMFALogin.Views.ConfigurationHelpWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Setup guide — AWS credentials"
+    Width="640"
+    Height="700"
+    MinWidth="500"
+    MinHeight="420"
+    WindowStartupLocation="CenterScreen"
+    Background="#FFFAFAFA"
+    FontFamily="Segoe UI"
+    FontSize="13">
+    <Window.Resources>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,18,0,8" />
+        </Style>
+        <Style x:Key="Bullet" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,3,0,3" />
+        </Style>
+        <Style x:Key="CodeBlock" TargetType="TextBox">
+            <Setter Property="FontFamily" Value="Consolas, 'Cascadia Mono', 'Lucida Console'" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Background" Value="#FFF5F5F5" />
+            <Setter Property="BorderBrush" Value="#FFD0D0D0" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Margin" Value="0,4,0,8" />
+        </Style>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="22">
+            <TextBlock Text="📄 Configure AWS MFA Login"
+                       FontSize="20"
+                       FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="#FF606060">
+                This short guide helps you prepare your <Run FontWeight="SemiBold">%USERPROFILE%\.aws\credentials</Run>
+                file so you can sign in with MFA from the system tray.
+            </TextBlock>
+
+            <Separator Margin="0,16,0,0" />
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Before you start" />
+            <TextBlock Style="{StaticResource Bullet}">• You need permission to create access keys for your IAM user.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• MFA must be enabled on that IAM user (authenticator app or hardware device).</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Never share your secret key or paste real keys into email or chat.</TextBlock>
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Step 1 — Create access keys in the AWS website" />
+            <TextBlock Style="{StaticResource Bullet}">• Sign in to the AWS Console in your browser.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Click your name (top-right) → Security credentials.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Scroll to Access keys → Create access key.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Choose Command Line Interface (CLI) as the use case.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Copy both the Access key ID and Secret access key. The secret is shown only once.</TextBlock>
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Step 2 — Create the credentials file on your PC" />
+            <TextBlock Style="{StaticResource Bullet}">• Press Win+R, type <Run FontWeight="SemiBold">%USERPROFILE%\.aws</Run> and press Enter.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• If that folder does not exist, create a new folder named <Run FontWeight="SemiBold">.aws</Run> inside your user folder.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Inside <Run FontWeight="SemiBold">.aws</Run>, create a plain text file named <Run FontWeight="SemiBold">credentials</Run> (no <Run FontWeight="SemiBold">.txt</Run> extension).</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Tip: in this app, choose Settings → Open ~/.aws folder anytime.</TextBlock>
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Step 3 — Paste one sample account into credentials" />
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,4">
+                Below is an example for a single workplace account. Replace every placeholder with your real values.
+            </TextBlock>
+            <TextBlock TextWrapping="Wrap" Foreground="#FF606060" Margin="0,0,0,8">
+                The name in square brackets must end with <Run FontWeight="SemiBold">-long-term</Run>.
+                After you sign in, this app fills in a matching short profile (without that suffix) with temporary keys automatically.
+            </TextBlock>
+            <TextBlock FontWeight="SemiBold" Foreground="#FF606060">Example — %USERPROFILE%\.aws\credentials</TextBlock>
+            <TextBox Style="{StaticResource CodeBlock}"
+                     Text="[mycompany-long-term]&#x0a;aws_access_key_id = PASTE_ACCESS_KEY_ID_HERE&#x0a;aws_secret_access_key = PASTE_SECRET_ACCESS_KEY_HERE&#x0a;mfa_serial = arn:aws:iam::YOUR_ACCOUNT_ID:mfa/YOUR_IAM_USER_NAME" />
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Step 4 — Find your MFA device address (ARN)" />
+            <TextBlock Style="{StaticResource Bullet}">• In the AWS Console → your name → Security credentials.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Under Multi-factor authentication (MFA) copy the device ARN.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• It looks like <Run FontWeight="SemiBold">arn:aws:iam::123456789012:mfa/your.name</Run></TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• Paste that entire line after <Run FontWeight="SemiBold">mfa_serial =</Run> in your credentials file.</TextBlock>
+            <TextBlock Style="{StaticResource Bullet}">• If you do not have MFA yet, use Assign MFA device on that page first.</TextBlock>
+
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Step 5 — Optional: default region (~/.aws/config)" />
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,4">
+                Regions tell AWS which data center to use. If you want a default for this profile, add a <Run FontWeight="SemiBold">config</Run>
+                file next to credentials:
+            </TextBlock>
+            <TextBlock FontWeight="SemiBold" Foreground="#FF606060">Example — %USERPROFILE%\.aws\config</TextBlock>
+            <TextBox Style="{StaticResource CodeBlock}"
+                     Text="[profile mycompany-long-term]&#x0a;region = us-east-1" />
+            <TextBlock TextWrapping="Wrap" Foreground="#FF606060">
+                Replace <Run FontWeight="SemiBold">mycompany-long-term</Run> if you chose a different profile name.
+                Non-default profiles use <Run FontWeight="SemiBold">[profile …]</Run> in <Run FontWeight="SemiBold">config</Run>.
+            </TextBlock>
+
+            <Separator Margin="0,18,0,0" />
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Security" />
+            <TextBlock TextWrapping="Wrap" Foreground="#FF606060">
+                Treat <Run FontWeight="SemiBold">%USERPROFILE%\.aws\credentials</Run> like a password file.
+                It is stored in your per-user profile and inherits Windows ACLs that limit access to your account.
+                This app never asks you to paste secrets into chat.
+            </TextBlock>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

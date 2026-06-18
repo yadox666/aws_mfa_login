@@ -34,3 +34,19 @@ env/
 *.swp
 *.swo
 
+# Swift Package Manager (macOS app)
+macos/AWSMFALogin/.build/
+macos/AWSMFALogin/.build-alt/
+macos/AWSMFALogin/dist/
+
+# Windows app (.NET 8 / WPF)
+windows/AWSMFALogin/bin/
+windows/AWSMFALogin/obj/
+windows/AWSMFALogin/dist/
+windows/AWSMFALogin/AppResources/AppIcon.ico
+# Packaged build artifacts (self-contained exe / installer zips) — never commit.
+windows/AWSMFALogin/*.zip
+*.user
+*.suo
+.vs/
+

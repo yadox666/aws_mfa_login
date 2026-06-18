@@ -1,0 +1,70 @@
+<Window
+    x:Class="AWSMFALogin.Views.MfaArnWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="MFA device ARN"
+    Width="500"
+    SizeToContent="Height"
+    WindowStartupLocation="CenterScreen"
+    ResizeMode="NoResize"
+    ShowInTaskbar="True"
+    Topmost="True"
+    Background="#FFFAFAFA"
+    FontFamily="Segoe UI"
+    FontSize="13">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="MinWidth" Value="86" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,14">
+            <TextBlock Text="🪪"
+                       FontSize="26"
+                       VerticalAlignment="Top"
+                       Margin="0,0,12,0" />
+            <StackPanel>
+                <TextBlock Text="MFA device ARN"
+                           FontSize="18"
+                           FontWeight="SemiBold" />
+                <TextBlock x:Name="HintText"
+                           Margin="0,6,0,0"
+                           TextWrapping="Wrap"
+                           Foreground="#FF606060" />
+            </StackPanel>
+        </StackPanel>
+
+        <TextBox x:Name="ArnBox"
+                 Grid.Row="1"
+                 FontSize="13"
+                 Padding="6"
+                 Margin="0,0,0,18"
+                 KeyDown="ArnBox_KeyDown"
+                 TextChanged="ArnBox_TextChanged" />
+
+        <DockPanel Grid.Row="2" LastChildFill="False">
+            <Button x:Name="CancelButton"
+                    Content="Cancel"
+                    DockPanel.Dock="Left"
+                    Click="CancelButton_Click"
+                    IsCancel="True" />
+            <Button x:Name="ContinueButton"
+                    Content="Continue"
+                    DockPanel.Dock="Right"
+                    Background="#FF0078D4"
+                    Foreground="White"
+                    BorderBrush="#FF005A9E"
+                    IsDefault="True"
+                    IsEnabled="False"
+                    Click="ContinueButton_Click" />
+        </DockPanel>
+    </Grid>
+</Window>

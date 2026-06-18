@@ -1,0 +1,59 @@
+<Window
+    x:Class="AWSMFALogin.Views.ExtraKeyActionWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Manage access key?"
+    Width="460"
+    SizeToContent="Height"
+    WindowStartupLocation="CenterScreen"
+    ResizeMode="NoResize"
+    ShowInTaskbar="False"
+    Topmost="True"
+    Background="#FFFAFAFA"
+    FontFamily="Segoe UI"
+    FontSize="13">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="MinWidth" Value="100" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0"
+                   Text="Manage access key?"
+                   FontSize="17"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,8" />
+
+        <TextBlock x:Name="MessageText"
+                   Grid.Row="1"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,18" />
+
+        <DockPanel Grid.Row="2" LastChildFill="False">
+            <Button x:Name="SkipButton"
+                    Content="Skip"
+                    DockPanel.Dock="Left"
+                    Click="SkipButton_Click"
+                    IsCancel="True" />
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="DeactivateButton"
+                        Content="Deactivate"
+                        Click="DeactivateButton_Click" />
+                <Button x:Name="DeleteButton"
+                        Content="Delete…"
+                        Background="#FFC42B1C"
+                        Foreground="White"
+                        BorderBrush="#FF8A1F12"
+                        Click="DeleteButton_Click" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>
