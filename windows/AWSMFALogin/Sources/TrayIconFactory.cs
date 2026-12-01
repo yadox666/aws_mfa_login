@@ -1,58 +1,68 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
 using System.IO;
 using System.Windows.Resources;
 
 namespace AWSMFALogin.Sources;
 
 /// <summary>
-/// Builds the tray icon at runtime from the embedded PNG and renders the small status glyphs that
-/// appear next to each profile in the menu.
+/// Builds the tray icon at runtime and renders the small status glyphs that appear next to
+/// each profile in the menu.
+/// <para>
+/// The tray icon is produced as a <b>multi-resolution</b> icon (16/20/24/32/48 px). Windows
+/// picks the frame that matches the current notification-area size / DPI, so it never has to
+/// downscale a single large frame — which is what previously turned the count into an
+/// unreadable smudge at 100 % DPI (where the tray shows icons at 16 px).
+/// </para>
+/// <para>
+/// When a count is supplied the icon uses a <b>number-forward</b> design: a solid, rounded
+/// "chip" filling the cell with a large bold numeral. At 16 px a detailed shield/key drawing
+/// plus a corner badge is illegible; a single big digit on a saturated background is not.
+/// </para>
 /// </summary>
 internal static class TrayIconFactory
 {
+    /// <summary>Frame sizes packed into the multi-resolution tray icon.</summary>
+    private static readonly int[] IconSizes = { 16, 20, 24, 32, 48 };
+
+    // Signed-in (green) and warning (amber) palettes. Fill / border / ink are tuned for
+    // legibility on both light and dark taskbars.
+    private static readonly Color GreenFill = Color.FromArgb(40, 167, 69);
+    private static readonly Color GreenBorder = Color.FromArgb(26, 122, 51);
+    private static readonly Color AmberFill = Color.FromArgb(255, 176, 0);
+    private static readonly Color AmberBorder = Color.FromArgb(198, 132, 0);
+    private static readonly Color AmberInk = Color.FromArgb(35, 24, 0);
+
     /// <summary>
-    /// Load the embedded PNG and turn it into a tray-sized <see cref="Icon"/>.
-    /// <para>
-    /// When <paramref name="signedInCount"/> is non-negative the icon gets an overlay badge:
+    /// Build the tray <see cref="Icon"/>.
     /// <list type="bullet">
-    ///   <item>0 → amber warning triangle in the bottom-right corner</item>
-    ///   <item>1–9 → green circle with the digit</item>
-    ///   <item>≥10 → green circle with "9+"</item>
+    ///   <item><c>-1</c> → plain app art (no status), used only as a neutral fallback.</item>
+    ///   <item><c>0</c> → amber chip with "!" (attention: nothing signed in).</item>
+    ///   <item><c>1–9</c> → green chip with the digit.</item>
+    ///   <item><c>≥10</c> → green chip with "9+".</item>
     /// </list>
-    /// Pass -1 to skip the badge entirely.
-    /// </para>
     /// Caller owns the returned icon.
     /// </summary>
     public static Icon CreateTrayIcon(int signedInCount = -1)
     {
         try
         {
-            using var stream = LoadIconStream();
-            if (stream is null) return SystemIcons.Application;
-            using var src = (Bitmap)Image.FromStream(stream);
-            using var resized = ResizeIconBitmap(src, 32);
-            if (signedInCount >= 0)
+            var frames = new List<(int size, byte[] png)>(IconSizes.Length);
+            foreach (var size in IconSizes)
             {
-                if (signedInCount == 0)
-                    DrawWarningBadge(resized);
-                else
-                    DrawCountBadge(resized, signedInCount);
-            }
-            var hIcon = resized.GetHicon();
-            try
-            {
-                using var temp = Icon.FromHandle(hIcon);
+                using var frame = signedInCount < 0
+                    ? RenderBaseArt(size)
+                    : RenderStatusChip(size, signedInCount);
                 using var ms = new MemoryStream();
-                temp.Save(ms);
-                ms.Position = 0;
-                return new Icon(ms);
+                frame.Save(ms, ImageFormat.Png);
+                frames.Add((size, ms.ToArray()));
             }
-            finally
-            {
-                NativeMethods.DestroyIcon(hIcon);
-            }
+            return IconFromPngFrames(frames);
         }
         catch
         {
@@ -61,104 +71,147 @@ internal static class TrayIconFactory
     }
 
     /// <summary>
-    /// Overlay an amber warning triangle in the bottom-right corner when no profiles are signed in.
-    /// The triangle uses a thick black outline that doubles as the glyph's stroke, so it reads
-    /// clearly even over the colourful shield/key art underneath.
+    /// Draw the number-forward status chip at exactly <paramref name="size"/> px: a rounded
+    /// square filled with the state colour, a 1 px contrasting border, and the largest bold
+    /// numeral (or "!" / "9+") that fits. Rendered natively per size — never downscaled.
     /// </summary>
-    private static void DrawWarningBadge(Bitmap canvas)
+    private static Bitmap RenderStatusChip(int size, int count)
     {
-        const int badgeSize = 16;
-        var ox = canvas.Width - badgeSize;
-        var oy = canvas.Height - badgeSize;
-
-        using var g = Graphics.FromImage(canvas);
+        var bmp = new Bitmap(size, size);
+        using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        g.Clear(Color.Transparent);
 
-        // Triangle vertices — equilateral, pointing upward, inset 1px from the badge area.
-        float cx = ox + badgeSize / 2f;
-        float top = oy + 1f;
-        float bottom = oy + badgeSize - 1f;
-        float halfBase = (badgeSize - 2f) / 2f;
-        var tip = new PointF(cx, top);
-        var bl  = new PointF(cx - halfBase, bottom);
-        var br  = new PointF(cx + halfBase, bottom);
-        var pts = new[] { tip, bl, br };
+        var warn = count == 0;
+        var fill = warn ? AmberFill : GreenFill;
+        var border = warn ? AmberBorder : GreenBorder;
+        var ink = warn ? AmberInk : Color.White;
 
-        // Dark outline first so the amber fill has a crisp, legible edge.
-        using (var outlinePen = new Pen(Color.FromArgb(200, Color.Black), 1.5f)
-               { LineJoin = LineJoin.Round })
+        // Small inset so the chip has a hairline of transparency around it (keeps it from
+        // merging with same-coloured taskbar regions). Scales gently with size.
+        var inset = Math.Max(0.75f, size / 16f * 0.75f);
+        var rect = new RectangleF(inset, inset, size - 2f * inset, size - 2f * inset);
+        var radius = rect.Width * 0.26f;
+
+        using (var path = RoundedRect(rect, radius))
         {
-            g.DrawPolygon(outlinePen, pts);
-        }
-        using (var fill = new SolidBrush(Color.FromArgb(255, 180, 0)))
-        {
-            g.FillPolygon(fill, pts);
+            using var fillBrush = new SolidBrush(fill);
+            g.FillPath(fillBrush, path);
+            using var pen = new Pen(border, Math.Max(1f, size / 24f));
+            g.DrawPath(pen, path);
         }
 
-        // Exclamation mark: vertical bar + dot, drawn in near-black for maximum contrast.
-        using var markBrush = new SolidBrush(Color.FromArgb(30, 20, 0));
-        float markX = cx - 1f;
-        float barTop = top + (bottom - top) * 0.22f;
-        float barBot = top + (bottom - top) * 0.60f;
-        float dotY   = top + (bottom - top) * 0.70f;
-        float barW   = 2f;
-        float dotD   = 2f;
-        g.FillRectangle(markBrush, markX, barTop, barW, barBot - barTop);
-        g.FillEllipse(markBrush, markX, dotY, dotD, dotD);
+        var label = warn
+            ? "!"
+            : (count >= 10 ? "9+" : count.ToString(CultureInfo.InvariantCulture));
+        DrawFittedText(g, label, rect, ink);
+        return bmp;
     }
 
     /// <summary>
-    /// Overlay a green circle with the signed-in count (1–9 or "9+") in the bottom-right corner.
+    /// Draw <paramref name="text"/> centred in <paramref name="area"/> at the largest bold
+    /// Segoe UI size that fits (with a little padding). "9+" is wider than a single digit, so
+    /// we measure and shrink rather than hard-coding a size.
     /// </summary>
-    private static void DrawCountBadge(Bitmap canvas, int signedInCount)
+    private static void DrawFittedText(Graphics g, string text, RectangleF area, Color color)
     {
-        var label = signedInCount >= 10 ? "9+" : signedInCount.ToString();
-        var fill = Color.FromArgb(40, 167, 69);
-
-        // Use a fixed-position badge in the bottom-right corner. The shape is a filled circle
-        // with a thin white outline so it stays legible on top of the colourful shield art.
-        const int badgeSize = 16;
-        var x = canvas.Width - badgeSize - 1;
-        var y = canvas.Height - badgeSize - 1;
-
-        using var g = Graphics.FromImage(canvas);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-
-        using (var outline = new Pen(Color.FromArgb(230, Color.White), 1.5f))
-        using (var brush = new SolidBrush(fill))
-        {
-            g.FillEllipse(brush, x, y, badgeSize, badgeSize);
-            g.DrawEllipse(outline, x + 0.5f, y + 0.5f, badgeSize - 1, badgeSize - 1);
-        }
-
-        // Pick the largest font size that still fits inside the badge. "9+" is wider than a
-        // single digit so we measure and shrink as needed rather than hard-coding a size.
-        var rect = new RectangleF(x, y, badgeSize, badgeSize);
         using var format = new StringFormat
         {
             Alignment = StringAlignment.Center,
             LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap,
         };
-        for (float size = 10f; size >= 7f; size -= 0.5f)
+
+        var maxW = area.Width * 0.86f;
+        var maxH = area.Height * 0.94f;
+        for (var px = area.Height; px >= 5f; px -= 0.5f)
         {
-            using var font = new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Pixel);
-            var measured = g.MeasureString(label, font);
-            if (measured.Width <= badgeSize - 2 && measured.Height <= badgeSize - 1)
+            using var font = new Font("Segoe UI", px, FontStyle.Bold, GraphicsUnit.Pixel);
+            var measured = g.MeasureString(text, font);
+            if (measured.Width <= maxW && measured.Height <= maxH)
             {
-                using var textBrush = new SolidBrush(Color.White);
-                g.DrawString(label, font, textBrush, rect, format);
+                using var brush = new SolidBrush(color);
+                g.DrawString(text, font, brush, area, format);
                 return;
             }
         }
 
-        // Fallback if even the smallest size didn't fit (defensive — shouldn't happen for "9+").
-        using (var fallbackFont = new Font("Segoe UI", 7f, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var textBrush = new SolidBrush(Color.White))
+        using (var fallback = new Font("Segoe UI", 5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var brush = new SolidBrush(color))
         {
-            g.DrawString(label, fallbackFont, textBrush, rect, format);
+            g.DrawString(text, fallback, brush, area, format);
         }
+    }
+
+    /// <summary>Rounded-rectangle path; degrades to a plain rectangle when the radius is ≤ 0.</summary>
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = radius * 2f;
+        if (d <= 0f)
+        {
+            path.AddRectangle(r);
+            return path;
+        }
+        path.AddArc(r.X, r.Y, d, d, 180f, 90f);
+        path.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
+        path.CloseFigure();
+        return path;
+    }
+
+    /// <summary>Render the plain app art at <paramref name="size"/> px (neutral, no status).</summary>
+    private static Bitmap RenderBaseArt(int size)
+    {
+        using var stream = LoadIconStream();
+        if (stream is not null)
+        {
+            using var src = (Bitmap)Image.FromStream(stream);
+            return ResizeIconBitmap(src, size);
+        }
+        // No art available — fall back to a neutral green chip so we still show something.
+        return RenderStatusChip(size, 1);
+    }
+
+    /// <summary>
+    /// Assemble a Windows <c>.ico</c> containing one PNG-compressed frame per size and return
+    /// it as an <see cref="Icon"/>. PNG frames are supported by the Windows 10/11 shell (our
+    /// target) and keep the encoder trivial. The icon is cloned so it stays valid after the
+    /// backing stream is disposed.
+    /// </summary>
+    private static Icon IconFromPngFrames(IReadOnlyList<(int size, byte[] png)> frames)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write((short)0);              // reserved
+            w.Write((short)1);              // type: 1 = icon
+            w.Write((short)frames.Count);   // image count
+
+            var offset = 6 + 16 * frames.Count;
+            foreach (var (size, png) in frames)
+            {
+                w.Write((byte)(size >= 256 ? 0 : size)); // width  (0 means 256)
+                w.Write((byte)(size >= 256 ? 0 : size)); // height (0 means 256)
+                w.Write((byte)0);           // palette count
+                w.Write((byte)0);           // reserved
+                w.Write((short)1);          // colour planes
+                w.Write((short)32);         // bits per pixel
+                w.Write(png.Length);        // bytes in resource
+                w.Write(offset);            // offset from start of file
+                offset += png.Length;
+            }
+            foreach (var (_, png) in frames)
+            {
+                w.Write(png);
+            }
+        }
+
+        ms.Position = 0;
+        using var loaded = new Icon(ms);
+        return (Icon)loaded.Clone();
     }
 
     public static Image RenderStatusGlyph(SessionBucket bucket, int size = 16)
@@ -235,12 +288,5 @@ internal static class TrayIconFactory
         g.CompositingQuality = CompositingQuality.HighQuality;
         g.DrawImage(source, new Rectangle(0, 0, size, size));
         return dst;
-    }
-
-    private static class NativeMethods
-    {
-        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
-        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-        public static extern bool DestroyIcon(IntPtr hIcon);
     }
 }

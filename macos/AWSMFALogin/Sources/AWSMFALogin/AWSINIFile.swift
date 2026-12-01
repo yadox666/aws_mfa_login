@@ -76,6 +76,20 @@ struct AWSINIFile: Sendable {
         sections[idx].keys.removeAll { remove.contains($0.key) }
     }
 
+    /// Remove an entire section by name (no-op if it doesn't exist). Returns `true`
+    /// when a section was actually removed so callers can report accurately.
+    @discardableResult
+    mutating func removeSection(_ name: String) -> Bool {
+        let before = sections.count
+        sections.removeAll { $0.name == name }
+        return sections.count != before
+    }
+
+    /// True when a section with `name` exists.
+    func hasSection(_ name: String) -> Bool {
+        sections.contains { $0.name == name }
+    }
+
     func rendered() -> String {
         var out = ""
         for (i, section) in sections.enumerated() {

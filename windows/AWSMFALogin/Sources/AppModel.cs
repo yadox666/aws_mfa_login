@@ -599,6 +599,19 @@ internal sealed class AppModel
     }
 
     /// <summary>
+    /// Open the structured Profile Editor (add / edit / delete a profile). Single-instance;
+    /// changes made in the editor refresh the tray immediately via the change callback.
+    /// </summary>
+    public void ShowProfileEditor()
+    {
+        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            ProfileEditorController.Show(onProfilesChanged: () =>
+                RefreshProfiles(clearBanner: true, refreshMetadata: true));
+        }));
+    }
+
+    /// <summary>
     /// Open the standard IAM-user sign-in page for this profile's AWS account in the
     /// default browser. The URL pre-fills the account ID; the user authenticates with
     /// their IAM username + password + MFA in the browser, exactly as if they typed

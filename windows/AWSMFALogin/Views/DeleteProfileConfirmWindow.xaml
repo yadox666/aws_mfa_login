@@ -1,0 +1,72 @@
+<Window
+    x:Class="AWSMFALogin.Views.DeleteProfileConfirmWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Delete profile"
+    Width="480"
+    SizeToContent="Height"
+    WindowStartupLocation="CenterOwner"
+    ResizeMode="NoResize"
+    ShowInTaskbar="False"
+    Background="#FFFAFAFA"
+    FontFamily="Segoe UI"
+    FontSize="13">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="MinWidth" Value="100" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,14">
+            <TextBlock Text="⚠" FontSize="26" Foreground="#FFC42B1C" VerticalAlignment="Top" Margin="0,0,12,0" />
+            <StackPanel MaxWidth="400">
+                <TextBlock x:Name="TitleText"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="This removes the profile and its MFA session from %USERPROFILE%\.aws\credentials (and matching config entries). Your deactivated-key backup file is not touched. This can't be undone."
+                           TextWrapping="Wrap"
+                           Foreground="#FF606060"
+                           Margin="0,6,0,0" />
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1"
+                   Text="Type DELETE to confirm"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,6" />
+
+        <TextBox x:Name="ConfirmBox"
+                 Grid.Row="2"
+                 Padding="6,4"
+                 Margin="0,0,0,18"
+                 TextChanged="ConfirmBox_TextChanged" />
+
+        <DockPanel Grid.Row="3" LastChildFill="False">
+            <Button x:Name="CancelButton"
+                    Content="Cancel"
+                    DockPanel.Dock="Left"
+                    Margin="0"
+                    Click="CancelButton_Click"
+                    IsCancel="True" />
+            <Button x:Name="ConfirmButton"
+                    Content="Delete profile"
+                    DockPanel.Dock="Right"
+                    Background="#FFC42B1C"
+                    Foreground="White"
+                    BorderBrush="#FF8A1F12"
+                    IsEnabled="False"
+                    IsDefault="True"
+                    Click="ConfirmButton_Click" />
+        </DockPanel>
+    </Grid>
+</Window>

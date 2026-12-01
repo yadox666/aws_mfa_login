@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AWS MFA Login
+Comment=Manage MFA-backed AWS sessions
+Exec=python3 "@APP_PATH@"
+Icon=@ICON_PATH@
+Terminal=false
+Categories=Utility;Security;
+StartupNotify=true
+StartupWMClass=com.github.yadox666.AWSMFALogin

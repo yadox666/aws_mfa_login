@@ -5,6 +5,7 @@ Manage MFA-backed AWS sessions across multiple profiles. This repository include
 - **Python CLI** (`aws_mfa_login.py`) — macOS, Linux, and Windows
 - **macOS menu bar app** (Swift) — [`macos/AWSMFALogin/`](macos/AWSMFALogin/)
 - **Windows tray app** (WPF / .NET 8) — [`windows/AWSMFALogin/`](windows/AWSMFALogin/)
+- **Linux GNOME extension** (GNOME Shell 51 + GTK4/Libadwaita) — [`linux/`](linux/)
 
 See **[Native apps (macOS & Windows)](#native-apps-macos--windows)** for tray/menu-bar features, settings, and AWS API behavior. The sections below on installation and configuration apply primarily to the **CLI** unless noted.
 
@@ -32,6 +33,7 @@ Features shared by all three tools unless noted.
 - ⏰ **Auto sign-in on expire** — optional: opens the MFA panel the moment a session expires
 - 🌐 **Open AWS Console** — browser deep-link to `https://<accountId>.signin.aws.amazon.com/console` (no credentials in URL)
 - 🔁 **Runs at login** — enabled automatically on first launch (macOS Login Items / Windows `Run` key)
+- 🪟 **Main window (macOS)** — opening the app from Finder, Spotlight, or Launchpad shows a window with the same profiles, sign-in actions, and settings. Use it when the menu bar is too full for the icon. A login-item start leaves the window closed.
 - 🛡️ **Single instance** — a new launch replaces any older running instance
 
 ### Python CLI only
@@ -48,6 +50,8 @@ Features shared by all three tools unless noted.
 ## macOS menu bar app (Swift)
 
 Native menu bar utility under [`macos/AWSMFALogin/`](macos/AWSMFALogin/) — same profile layout and STS session model as the CLI. Feature list: **[Native apps](#native-apps-macos--windows)**. Logs: `~/Library/Application Support/AWSMFALogin/logs/` (no secrets).
+
+Opening the app (Finder, Spotlight, Launchpad, or `open`) shows a **window** with the profile list, sign-in actions, Profile Editor, and Settings. Closing the window leaves the app running. The menu bar menu includes **Show Window**. A start from **Open at Login** stays in the menu bar with the window closed.
 
 **Requirements:** macOS 14+, Swift toolchain or Xcode (SPM resolves [Soto](https://github.com/soto-project/soto) for STS/IAM).
 
@@ -169,13 +173,32 @@ pwsh -File scripts\make-installer.ps1
 
 This runs **`build-app.ps1`**, then compiles **`installer\AWSMFALogin.iss`** with Inno Setup to produce **`dist\AWSMFALogin-Setup.exe`**. The installer **does not require administrator rights** — it installs into `%LOCALAPPDATA%\Programs\AWSMFALogin\` (per-user). It bundles this **`README.md`** as a side-car file and offers an optional install task to enable **Open at Login** by writing to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The uninstaller cleans up `%LOCALAPPDATA%\AWSMFALogin\` (settings + logs) but leaves your `~/.aws` files alone.
 
+## Linux GNOME extension (GNOME Shell 51)
+
+The native Linux interface under [`linux/`](linux/) mirrors the macOS top-bar menu
+and standalone profiles window using the current GNOME Shell 51 ESM framework,
+GTK4, and Libadwaita. It has no boto3 or AWS CLI runtime dependency: the bundled
+standard-library Python helper signs STS and IAM requests directly with AWS
+Signature Version 4.
+
+```bash
+cd linux
+./install.sh
+```
+
+The installer is per-user, does not use `sudo`, adds the top-bar extension, and
+creates an **AWS MFA Login** launcher in the Applications overview. See
+[`linux/README.md`](linux/README.md) for distribution dependencies, packaging,
+testing, architecture, and security notes.
+
 ### Bumping the marketing version
 
-The repo has a **single source of truth** for the marketing version: the **`VERSION`** file at the repo root (e.g. `1.6.6`). All three build paths read it automatically:
+The repo has a **single source of truth** for the marketing version: the **`VERSION`** file at the repo root (e.g. `1.6.6`). All build paths read it automatically:
 
 - macOS — `make-app-bundle.sh` stamps **`CFBundleShortVersionString`** in `Info.plist` from `VERSION` before building. The build counter (`CFBundleVersion`) keeps auto-incrementing per build.
 - Windows .NET — `windows/AWSMFALogin/Directory.Build.props` reads `VERSION` and sets `Version`, `FileVersion`, `AssemblyVersion` (`.0`-suffixed where required).
 - Inno Setup installer — `installer/AWSMFALogin.iss` reads `VERSION` via the Inno preprocessor (`FileOpen` / `FileRead`) and uses it for `AppVersion`, `VersionInfoVersion`, and `OutputBaseFilename`.
+- GNOME — `linux/build-extension.sh` includes `VERSION` in the extension archive filename.
 
 To cut a new release, edit **`VERSION`**, commit, and run the platform-specific build script. Both binaries and the installer will pick up the new value with no further edits.
 
@@ -186,6 +209,7 @@ Both native apps share the same behavior. They read and write `~/.aws/credential
 ### Menu and session status
 
 - **Tray / menu bar icon** — click to open the menu; credentials are re-read from disk on each open (and when the app becomes active on macOS).
+- **Main window (macOS)** — same profiles, status, sign-in, Profile Editor, and settings as the menu. Shown when you open the app. **Show Window** in the menu opens it too. Closing the window leaves the app running. A login-item start keeps the window closed.
 - **Status icons** per account — active session (✓), no session (○), expired session (⚠).
 - **Per-account submenu** — IAM user, account ID, access key age, and rotation warnings when metadata is available.
 - **Sign in** — enabled only when a new session is needed; disabled for already-active sessions.

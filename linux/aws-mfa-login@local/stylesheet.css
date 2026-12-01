@@ -1,0 +1,14 @@
+.aws-mfa-panel-badge {
+  font-size: 0.72em;
+  font-weight: 700;
+  padding-left: 2px;
+}
+
+.aws-mfa-section-title {
+  font-weight: 700;
+}
+
+.aws-mfa-error-label {
+  color: #e01b24;
+  font-weight: 700;
+}

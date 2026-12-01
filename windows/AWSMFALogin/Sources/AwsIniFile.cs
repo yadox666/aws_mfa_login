@@ -115,6 +115,20 @@ internal sealed class AwsIniFile
         section.Keys.RemoveAll(kv => removeSet.Contains(kv.Key));
     }
 
+    /// <summary>
+    /// Remove an entire section by name (no-op if it doesn't exist). Returns <c>true</c>
+    /// when a section was actually removed so callers can report accurately.
+    /// </summary>
+    public bool RemoveSection(string name)
+    {
+        var before = Sections.Count;
+        Sections.RemoveAll(s => s.Name == name);
+        return Sections.Count != before;
+    }
+
+    /// <summary>True when a section with <paramref name="name"/> exists.</summary>
+    public bool HasSection(string name) => Sections.Exists(s => s.Name == name);
+
     public string Render()
     {
         var sb = new StringBuilder();

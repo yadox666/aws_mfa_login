@@ -174,6 +174,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         enforceSingleInstance()
         UserNotificationsService.shared.bootstrap(delegate: self)
         AppLogger.info("AWS MFA Login launched (v\(AppVersion.short) build \(AppVersion.build))")
+        // Login items stay in the menu bar. Opening the app from Finder, Spotlight,
+        // or Launchpad shows the window — including when a second launch replaces
+        // this process — so a crowded menu bar is not a dead end.
+        if Self.launchedAsLoginItem() {
+            AppLogger.info("Launch source: login item")
+        } else {
+            AppLogger.info("Launch source: user")
+            MainWindowRequest.request(.automaticLaunch)
+        }
+    }
+
+    /// A second open (Finder, Spotlight, Launchpad) is delivered here when macOS
+    /// reuses the running process instead of starting a new one.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainWindowRequest.request(.userInvoked)
+        return true
+    }
+
+    /// Closing the main window leaves the menu bar app running.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    /// `SMAppService` login items include `kAELaunchedAsLogInItem` ('lgit') on the open-application event.
+    private static func launchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        guard event.eventID == kAEOpenApplication else { return false }
+        let loginItemCode = AEKeyword(0x6C676974) // 'lgit'
+        guard let prop = event.paramDescriptor(forKeyword: keyAEPropData) else { return false }
+        return prop.enumCodeValue == loginItemCode || prop.typeCodeValue == loginItemCode
     }
 
     /// Show banners (and play sound) even while the menu bar app is in the foreground;
@@ -312,6 +342,12 @@ struct ProfileRow: Identifiable, Hashable {
         }
     }
 
+    /// `MenuBarExtra(.menu)` drops SwiftUI images from nested `Menu` labels on
+    /// some macOS releases. Emoji remain visible in the native NSMenu title.
+    var menuStatusIndicator: String {
+        sessionValid ? "🟢" : "🔴"
+    }
+
     var statusLabel: String {
         if sessionValid, let exp = expiration {
             let secs = Int(max(0, exp.timeIntervalSinceNow))
@@ -369,6 +405,7 @@ final class AppModel: ObservableObject {
     }
 
     private let orchestrator = AuthenticationOrchestrator()
+    private let mainWindowController = MainWindowController()
     private var suppressOpenAtLoginApply = false
     private var credentialPoll: AnyCancellable?
     private var lifecycleCancellables = Set<AnyCancellable>()
@@ -464,6 +501,35 @@ final class AppModel: ObservableObject {
                 self?.editCredentialsFile()
             }
             .store(in: &lifecycleCancellables)
+
+        NotificationCenter.default.publisher(for: .awsMFAShowMainWindow)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.fulfillMainWindowRequest()
+            }
+            .store(in: &lifecycleCancellables)
+
+        // `applicationDidFinishLaunching` can run before this model exists. The request
+        // stays queued, and this drain presents the window once we can.
+        if MainWindowRequest.pending != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.fulfillMainWindowRequest()
+            }
+        }
+    }
+
+    private func fulfillMainWindowRequest() {
+        guard let presentation = MainWindowRequest.pending else { return }
+        MainWindowRequest.pending = nil
+        showMainWindow(presentation: presentation)
+    }
+
+    /// Present the profiles window. A user request always takes keyboard focus.
+    /// An automatic launch leaves an already-visible setup or MFA panel in front.
+    func showMainWindow(presentation: MainWindowPresentation = .userInvoked) {
+        let othersVisible = NSApp.windows.contains { $0.isVisible && $0 !== mainWindowController.visibleWindow }
+        let makeKey = presentation == .userInvoked || !othersVisible
+        mainWindowController.show(model: self, makeKey: makeKey)
     }
 
     /// Re-read `~/.aws/credentials` when the user opens a menu (throttled; submenus fire often).
@@ -728,6 +794,18 @@ final class AppModel: ObservableObject {
     func revealAWSFolder() {
         let dir = MFAConstants.awsCredentialsURL.deletingLastPathComponent()
         NSWorkspace.shared.activateFileViewerSelecting([dir])
+    }
+
+    /// Open the structured Profile Editor (add / edit / delete profiles). On dismiss we
+    /// re-read the credentials file so the menu reflects any changes immediately. Saves
+    /// and deletes also post `.awsMFACredentialsSaved`, which refreshes live while the
+    /// window stays open.
+    func showProfileEditor() {
+        ProfileEditorController.shared.show {
+            Task { @MainActor [weak self] in
+                self?.refreshProfiles(clearBanner: true, refreshMetadata: true)
+            }
+        }
     }
 
     /// Open `~/.aws/credentials` in the user's default text editor. If the file (or the
@@ -1096,14 +1174,8 @@ private struct MenuRootView: View {
     fileprivate static let metadataFontBold: Font = .system(size: 13, weight: .bold)
 
     private func profileMenuLabel(for row: ProfileRow) -> some View {
-        Label {
-            Text(row.displayName)
-                .fontWeight(row.sessionValid ? .semibold : .regular)
-        } icon: {
-            Image(systemName: row.statusSymbolName)
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(row.statusSymbolColor, row.statusSymbolColor)
-        }
+        Text("\(row.menuStatusIndicator)  \(row.displayName)")
+            .fontWeight(row.sessionValid ? .semibold : .regular)
     }
 
     private func legendChip(symbol: String, color: Color, text: String) -> some View {
@@ -1184,6 +1256,11 @@ private struct MenuRootView: View {
                 model.signInAll()
             }
             .disabled(model.isWorking || model.profiles.isEmpty)
+
+            Button("Profile Editor…") {
+                model.showProfileEditor()
+            }
+            .disabled(model.isWorking)
 
             Divider()
 
@@ -1275,10 +1352,6 @@ private struct MenuRootView: View {
 
                 Divider()
 
-                Button("How to setup credentials") {
-                    ConfigurationHelpPanelController.shared.show()
-                }
-
                 Menu("About") {
                     Text(AppVersion.aboutLabel)
                         .font(.caption.weight(.medium))
@@ -1294,6 +1367,10 @@ private struct MenuRootView: View {
             }
 
             Divider()
+
+            Button("Show Window") {
+                model.showMainWindow()
+            }
 
             Button("Quit") {
                 NSApplication.shared.terminate(nil)

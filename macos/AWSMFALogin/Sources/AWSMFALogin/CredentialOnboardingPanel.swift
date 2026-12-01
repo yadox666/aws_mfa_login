@@ -4,27 +4,20 @@ import SwiftUI
 
 // MARK: - Regex patterns
 
-/// Central place for all field-level format rules used during onboarding validation.
+/// Thin alias over the shared `CredentialValidation` rules so the onboarding call sites
+/// stay unchanged while the actual patterns live in one place (also used by the Profile
+/// Editor). This keeps the two flows from ever drifting apart.
 private enum CredentialRegex {
-    /// AWS long-term access key ID: always starts with `AKIA`, followed by exactly 16
-    /// uppercase letters or digits (total 20 characters).
-    static let accessKeyIdPattern   = #"^AKIA[A-Z0-9]{16}$"#
-
-    /// AWS secret access key: exactly 40 characters, alphanumeric plus `+` and `/`.
-    static let secretKeyPattern     = #"^[A-Za-z0-9+/]{40}$"#
-
-    /// Virtual MFA device ARN.  U2F / hardware security keys use a different identifier
-    /// format (bare serial number), so we accept only the `…:mfa/…` ARN pattern here.
-    static let mfaDeviceArnPattern  = #"^arn:aws:iam::[0-9]{12}:mfa/[A-Za-z0-9+=,.@_\-/]+$"#
+    static let accessKeyIdPattern   = CredentialValidation.accessKeyIdPattern
+    static let secretKeyPattern     = CredentialValidation.secretKeyPattern
+    static let mfaDeviceArnPattern  = CredentialValidation.mfaDeviceArnPattern
 
     static func matches(_ value: String, pattern: String) -> Bool {
-        value.range(of: pattern, options: .regularExpression) != nil
+        CredentialValidation.matches(value, pattern: pattern)
     }
 
-    /// Used to pre-filter IAM:ListMFADevices results — keeps only virtual MFA ARNs and
-    /// discards U2F / hardware-token serial numbers.
     static func isMFAArn(_ s: String) -> Bool {
-        matches(s, pattern: mfaDeviceArnPattern)
+        CredentialValidation.isMFAArn(s)
     }
 }
 
@@ -861,7 +854,7 @@ struct CredentialOnboardingView: View {
 
 // MARK: - MFA device picker sheet
 
-private struct MFADevicePickerSheet: View {
+struct MFADevicePickerSheet: View {
     let profileName: String
     let devices: [String]           // already filtered to virtual ARNs only
     let onPick: (String) -> Void

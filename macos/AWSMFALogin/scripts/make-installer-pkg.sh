@@ -53,12 +53,15 @@ Launching the app
 -----------------
 1. Open Finder and go to Applications.
 2. Double-click AWS-MFA-Login.
-3. This is a menu bar app: after launch, look for the key icon near the clock (there is usually no Dock icon).
+3. A window opens with your profiles and settings. The app also adds a key icon near the clock when the menu bar has room.
+4. If the menu bar is full and the icon is hidden, open AWS-MFA-Login again. The window is the way in. Closing the window leaves the app running.
+5. When the app starts at login, it stays in the menu bar and leaves the window closed until you open it yourself.
 
 AWS credentials
 ---------------
 Configure ~/.aws/credentials using the in-app guide:
-menu bar icon → Settings → How to set up ~/.aws…
+window → Settings… → How to set up ~/.aws…
+(The same guide is available from the menu bar icon when that icon is visible.)
 
 The full project README is bundled inside the app:
 Right-click AWS-MFA-Login.app → Show Package Contents → Contents → Resources → README.md

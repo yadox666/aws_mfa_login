@@ -288,6 +288,12 @@ internal sealed class TrayManager : IDisposable
         };
         menu.Items.Add(signInAll);
 
+        var profileEditor = new ToolStripMenuItem("Profile Editor…", null, (_, _) => _model.ShowProfileEditor())
+        {
+            Enabled = !_model.IsWorking,
+        };
+        menu.Items.Add(profileEditor);
+
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(BuildSettingsMenu());
         menu.Items.Add(new ToolStripSeparator());
@@ -479,11 +485,6 @@ internal sealed class TrayManager : IDisposable
         settings.DropDownItems.Add(new ToolStripMenuItem("Open logs folder", null, (_, _) => _model.RevealLogsFolder()));
 
         settings.DropDownItems.Add(new ToolStripSeparator());
-
-        // Help + About sit side-by-side at the bottom of Settings, separated from the
-        // file/logs actions above. Renaming "How to set up ~/.aws…" → "How to setup
-        // credentials" matches the surrounding "Edit credentials file" terminology.
-        settings.DropDownItems.Add(new ToolStripMenuItem("How to setup credentials", null, (_, _) => _model.ShowConfigurationHelp()));
 
         var about = new ToolStripMenuItem("About");
         // GetName().Version is reliable even in single-file publishes; use the 3-part form.
