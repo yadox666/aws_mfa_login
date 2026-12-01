@@ -20,6 +20,9 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
+
+if (Adw.get_major_version(), Adw.get_minor_version()) < (1, 4):
+    raise RuntimeError("Libadwaita 1.4 or newer is required")
 PY
 then
 	cat >&2 <<'EOF'
@@ -43,7 +46,10 @@ if [[ -d "$TARGET" ]]; then
 	BACKUP="$EXTENSIONS_HOME/.${UUID}.previous"
 	rm -rf "$BACKUP"
 	mv "$TARGET" "$BACKUP"
-	mv "$STAGING" "$TARGET"
+	if ! mv "$STAGING" "$TARGET"; then
+		mv "$BACKUP" "$TARGET"
+		exit 1
+	fi
 	rm -rf "$BACKUP"
 else
 	mv "$STAGING" "$TARGET"

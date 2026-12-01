@@ -605,6 +605,9 @@ class ProfileEditorWindow(Adw.Window):
                 self.access_key.get_text(),
                 self.secret.get_text(),
                 self.serial.get_text(),
+                allow_existing=bool(
+                    self.chooser and self.chooser.get_selected() > 0
+                ),
             )
         except backend.AWSMFAError as error:
             Dialogs.message(self, "Could not save profile", str(error))
@@ -673,6 +676,7 @@ class AWSMFAApplication(Adw.Application):
             flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
         )
         self.main_window: MainWindow | None = None
+        self._auth_in_progress = False
         self._install_actions()
 
     def _install_actions(self) -> None:
@@ -701,25 +705,36 @@ class AWSMFAApplication(Adw.Application):
         if "--sign-in" in arguments:
             index = arguments.index("--sign-in")
             if index + 1 < len(arguments):
-                GLib.idle_add(
+                self._defer(
                     self.sign_in,
                     arguments[index + 1],
                     "--force" in arguments,
                 )
         elif "--sign-in-all" in arguments:
-            GLib.idle_add(self.sign_in_all)
+            self._defer(self.sign_in_all)
         elif "--profile-editor" in arguments:
-            GLib.idle_add(self.show_profile_editor)
+            self._defer(self.show_profile_editor)
         elif "--settings" in arguments:
-            GLib.idle_add(self.show_settings)
+            self._defer(self.show_settings)
         elif "--open-console" in arguments:
             index = arguments.index("--open-console")
             if index + 1 < len(arguments):
-                GLib.idle_add(self.open_console, arguments[index + 1])
+                self._defer(self.open_console, arguments[index + 1])
         else:
-            GLib.idle_add(self.show_main)
-        self.activate()
+            self._defer(self.show_main)
         return 0
+
+    def _defer(self, callback: Callable[..., Any], *args: Any) -> None:
+        self.hold()
+
+        def run() -> bool:
+            try:
+                callback(*args)
+            finally:
+                self.release()
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(run)
 
     def show_main(self) -> bool:
         if self.main_window is None:
@@ -760,28 +775,58 @@ class AWSMFAApplication(Adw.Application):
         return self.main_window
 
     def sign_in(self, profile: str, force: bool = False) -> bool:
+        if self._auth_in_progress:
+            Dialogs.message(
+                self.parent,
+                "Sign-in already in progress",
+                "Finish or cancel the current authentication window first.",
+            )
+            return GLib.SOURCE_REMOVE
+        self._auth_in_progress = True
+        try:
+            self._sign_in_impl(profile, force)
+        finally:
+            self._auth_in_progress = False
+        return GLib.SOURCE_REMOVE
+
+    def _sign_in_impl(self, profile: str, force: bool = False) -> bool:
         statuses = {p.long_term_name: p for p in backend.profile_statuses()}
         status = statuses.get(profile)
         if not status:
             Dialogs.message(self.parent, "Profile not found", backend.display_name(profile))
-            return GLib.SOURCE_REMOVE
+            return False
         if status.session_valid and not force:
             Dialogs.message(
                 self.parent, "Already signed in", status.status_label
             )
-            return GLib.SOURCE_REMOVE
+            return False
         try:
             credentials = backend.load_ini(backend.CREDENTIALS_PATH)
             config = backend.load_ini(backend.CONFIG_PATH)
             serial = backend.resolve_mfa_serial(profile, credentials, config)
             if not serial:
-                devices = BusyRunner.run(
-                    self.parent,
-                    f"Finding MFA device for {status.name}…",
-                    lambda: backend.discover_mfa_devices(profile),
-                )
+                discovery_error: backend.AWSMFAError | None = None
+                try:
+                    devices = BusyRunner.run(
+                        self.parent,
+                        f"Finding MFA device for {status.name}…",
+                        lambda: backend.discover_mfa_devices(profile),
+                    )
+                except backend.AWSMFAError as error:
+                    discovery_error = error
+                    devices = []
                 compatible = [device for device in devices if backend.is_totp_serial(device)]
-                if len(compatible) == 1:
+                if discovery_error:
+                    serial = Dialogs.text_entry(
+                        self.parent,
+                        "Enter MFA device manually",
+                        "Automatic discovery failed. Paste the TOTP MFA ARN.\n\n"
+                        f"Details: {discovery_error}",
+                        "arn:aws:iam::123456789012:mfa/user",
+                    )
+                    if not serial:
+                        return False
+                elif len(compatible) == 1:
                     serial = compatible[0]
                 elif len(compatible) > 1:
                     selected = Dialogs.choice(
@@ -791,22 +836,29 @@ class AWSMFAApplication(Adw.Application):
                         [(str(index), device) for index, device in enumerate(compatible)],
                     )
                     if selected is None:
-                        return GLib.SOURCE_REMOVE
+                        return False
                     serial = compatible[int(selected)]
                 elif devices:
                     raise backend.AWSMFAError(
                         "Only WebAuthn/U2F devices were found. A TOTP device is required."
                     )
                 else:
-                    serial = Dialogs.text_entry(
+                    Dialogs.message(
                         self.parent,
-                        "MFA device required",
-                        "No device could be discovered. Paste the TOTP MFA ARN.",
-                        "arn:aws:iam::123456789012:mfa/user",
+                        "No MFA device registered",
+                        "Register a TOTP MFA device for this IAM user in AWS, "
+                        "then try signing in again.",
                     )
-                    if not serial:
-                        return GLib.SOURCE_REMOVE
-                backend.persist_mfa_serial(profile, serial)
+                    return False
+                try:
+                    backend.persist_mfa_serial(profile, serial)
+                except backend.AWSMFAError as error:
+                    Dialogs.message(
+                        self.parent,
+                        "MFA device was not saved",
+                        "Sign-in can continue, but the device ARN could not be "
+                        f"cached for next time.\n\nDetails: {error}",
+                    )
             if not backend.is_totp_serial(serial):
                 raise backend.AWSMFAError(
                     "The configured MFA device is not TOTP-compatible."
@@ -832,7 +884,7 @@ class AWSMFAApplication(Adw.Application):
                     max_length=backend.TOKEN_LENGTH,
                 )
                 if token is None:
-                    return GLib.SOURCE_REMOVE
+                    return False
                 try:
                     BusyRunner.run(
                         self.parent,
@@ -859,25 +911,56 @@ class AWSMFAApplication(Adw.Application):
                         continue
                     raise
 
-            BusyRunner.run(
-                self.parent,
-                f"Refreshing {status.name}…",
-                lambda: backend.refresh_metadata(profile),
-            )
-            self._run_key_maintenance(profile)
+            maintenance_warnings = []
+            try:
+                BusyRunner.run(
+                    self.parent,
+                    f"Refreshing {status.name}…",
+                    lambda: backend.refresh_metadata(profile),
+                )
+            except backend.AWSMFAError as error:
+                maintenance_warnings.append(f"Profile details: {error}")
+            try:
+                self._run_key_maintenance(profile)
+            except Exception as error:
+                detail = (
+                    str(error)
+                    if isinstance(error, backend.AWSMFAError)
+                    else "The operation could not be completed."
+                )
+                maintenance_warnings.append(f"Access-key maintenance: {detail}")
             self.refresh_all()
             self._notify(
                 f"Signed in to {status.name}",
                 "Temporary MFA credentials were saved to ~/.aws/credentials.",
             )
+            if maintenance_warnings:
+                Dialogs.message(
+                    self.parent,
+                    "Signed in with a maintenance warning",
+                    "\n".join(maintenance_warnings),
+                )
         except backend.AWSMFAError as error:
             Dialogs.message(self.parent, "Sign-in failed", str(error))
-        return GLib.SOURCE_REMOVE
+            return False
+        return True
 
     def sign_in_all(self) -> bool:
-        for profile in backend.profile_statuses():
-            if not profile.session_valid:
-                self.sign_in(profile.long_term_name)
+        if self._auth_in_progress:
+            Dialogs.message(
+                self.parent,
+                "Sign-in already in progress",
+                "Finish or cancel the current authentication window first.",
+            )
+            return GLib.SOURCE_REMOVE
+        self._auth_in_progress = True
+        try:
+            for profile in backend.profile_statuses():
+                if not profile.session_valid:
+                    if not self._sign_in_impl(profile.long_term_name):
+                        break
+        finally:
+            self._auth_in_progress = False
         return GLib.SOURCE_REMOVE
 
     def _run_key_maintenance(self, profile: str) -> None:

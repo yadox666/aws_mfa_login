@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -169,6 +170,166 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(request.get_header("Authorization").startswith("AWS4-HMAC-SHA256"))
         self.assertNotIn("TEST_SECRET_NOT_REAL", request.full_url)
         self.assertNotIn("TEST_SECRET_NOT_REAL", request.data.decode())
+
+    def test_concurrent_sign_ins_merge_session_sections(self):
+        credentials = backend._new_ini()
+        for name in ("alpha-long-term", "beta-long-term"):
+            credentials.add_section(name)
+            credentials[name].update(
+                {
+                    "aws_access_key_id": f"TEST_ACCESS_{name}",
+                    "aws_secret_access_key": f"TEST_SECRET_{name}",
+                }
+            )
+        backend.save_ini(credentials, backend.CREDENTIALS_PATH)
+        barrier = threading.Barrier(2)
+
+        def fake_call(client, action, _parameters=None):
+            self.assertEqual(action, "GetSessionToken")
+            barrier.wait(timeout=2)
+            name = client.access_key_id.removeprefix("TEST_ACCESS_")
+            body = f"""
+                <GetSessionTokenResponse><GetSessionTokenResult><Credentials>
+                <AccessKeyId>TEST_SESSION_{name}</AccessKeyId>
+                <SecretAccessKey>TEST_SESSION_SECRET_{name}</SecretAccessKey>
+                <SessionToken>TEST_SESSION_TOKEN_{name}</SessionToken>
+                <Expiration>2030-01-01T00:00:00Z</Expiration>
+                </Credentials></GetSessionTokenResult></GetSessionTokenResponse>
+            """
+            return backend.ET.fromstring(body)
+
+        errors = []
+
+        def sign_in(profile):
+            try:
+                backend.create_session(
+                    profile,
+                    "arn:aws:iam::123456789012:mfa/test.user",
+                    "123456",
+                    3600,
+                )
+            except Exception as error:
+                errors.append(error)
+
+        with mock.patch.object(backend.SigV4QueryClient, "call", fake_call):
+            threads = [
+                threading.Thread(target=sign_in, args=(profile,))
+                for profile in ("alpha-long-term", "beta-long-term")
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=3)
+
+        self.assertFalse(errors)
+        saved = backend.load_ini(backend.CREDENTIALS_PATH)
+        self.assertTrue(saved.has_section("alpha"))
+        self.assertTrue(saved.has_section("beta"))
+
+    def test_session_name_collision_is_rejected(self):
+        credentials = backend._new_ini()
+        credentials.add_section("collision")
+        credentials["collision"]["aws_access_key_id"] = "UNRELATED_PROFILE"
+        backend.save_ini(credentials, backend.CREDENTIALS_PATH)
+
+        with self.assertRaises(backend.AWSMFAError):
+            backend.upsert_profile(
+                "collision",
+                "TEST_ACCESS_KEY",
+                "TEST_SECRET_KEY",
+                "",
+            )
+
+    def test_malformed_settings_fall_back_to_safe_values(self):
+        backend.SETTINGS_PATH.parent.mkdir(parents=True)
+        backend.SETTINGS_PATH.write_text(
+            json.dumps(
+                {
+                    "session_duration_seconds": {"not": "a number"},
+                    "key_expiration_days": -2,
+                    "notifications_enabled": "yes",
+                    "auto_sign_in_on_expire": None,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        settings = backend.load_settings()
+        self.assertEqual(
+            settings["session_duration_seconds"],
+            backend.DEFAULT_SETTINGS["session_duration_seconds"],
+        )
+        self.assertEqual(settings["key_expiration_days"], 1)
+        self.assertEqual(
+            settings["notifications_enabled"],
+            backend.DEFAULT_SETTINGS["notifications_enabled"],
+        )
+        self.assertEqual(
+            settings["auto_sign_in_on_expire"],
+            backend.DEFAULT_SETTINGS["auto_sign_in_on_expire"],
+        )
+
+    def test_incomplete_session_is_not_valid(self):
+        future = backend.expiration_string(
+            backend._utcnow() + dt.timedelta(hours=2)
+        )
+        self._write_credentials(future)
+        credentials = backend.load_ini(backend.CREDENTIALS_PATH)
+        del credentials["demo"]["aws_session_token"]
+        backend.save_ini(credentials, backend.CREDENTIALS_PATH)
+
+        self.assertFalse(backend.profile_statuses()[0].session_valid)
+
+    def test_failed_metadata_refresh_preserves_cache(self):
+        self._write_credentials()
+        previous = {
+            "demo-long-term": {
+                "accountId": "123456789012",
+                "userName": "test.user",
+            }
+        }
+        backend.save_json(backend.METADATA_PATH, previous)
+
+        with mock.patch.object(
+            backend.SigV4QueryClient,
+            "call",
+            side_effect=backend.AWSMFAError("offline"),
+        ):
+            result = backend.refresh_metadata("demo-long-term")
+
+        self.assertEqual(result, previous["demo-long-term"])
+        self.assertEqual(backend.load_json(backend.METADATA_PATH, {}), previous)
+
+    def test_invalid_region_is_rejected(self):
+        config = backend._new_ini()
+        config.add_section("profile demo-long-term")
+        config["profile demo-long-term"]["region"] = "https://example.invalid"
+
+        with self.assertRaises(backend.AWSMFAError):
+            backend.resolve_region("demo-long-term", config)
+
+    def test_duplicate_profile_requires_explicit_edit(self):
+        serial = "arn:aws:iam::123456789012:mfa/test.user"
+        backend.upsert_profile(
+            "demo", "TEST_ACCESS_1", "TEST_SECRET_1", serial
+        )
+        with self.assertRaises(backend.AWSMFAError):
+            backend.upsert_profile(
+                "demo", "TEST_ACCESS_2", "TEST_SECRET_2", serial
+            )
+
+        backend.upsert_profile(
+            "demo",
+            "TEST_ACCESS_2",
+            "TEST_SECRET_2",
+            serial,
+            allow_existing=True,
+        )
+        credentials = backend.load_ini(backend.CREDENTIALS_PATH)
+        self.assertEqual(
+            credentials["demo-long-term"]["aws_access_key_id"],
+            "TEST_ACCESS_2",
+        )
 
 
 if __name__ == "__main__":

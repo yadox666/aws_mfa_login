@@ -291,6 +291,7 @@ class AWSMFAIndicator extends PanelMenu.Button {
             this._settings?.auto_sign_in_on_expire
         );
         const now = Date.now();
+        let autoSignInStarted = false;
         for (const profile of this._profiles) {
             if (!profile.expiration)
                 continue;
@@ -327,9 +328,11 @@ class AWSMFAIndicator extends PanelMenu.Button {
             }
             if (
                 autoSignIn &&
+                !autoSignInStarted &&
                 millisecondsLeft <= 0 &&
                 !this._autoSignInDelivered.has(identity)
             ) {
+                autoSignInStarted = true;
                 this._autoSignInDelivered.add(identity);
                 this._extension.launchHelper([
                     '--sign-in',

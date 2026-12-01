@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import configparser
+import contextlib
 import dataclasses
 import datetime as dt
+import fcntl
 import hashlib
 import hmac
 import json
@@ -146,8 +148,35 @@ def _atomic_write(path: pathlib.Path, text: str, mode: int = 0o600) -> None:
         os.chmod(temporary_path, mode)
         os.replace(temporary_path, path)
         os.chmod(path, mode)
+        directory_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     finally:
         temporary_path.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def _file_lock(directory: pathlib.Path, name: str):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = directory / name
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+def credential_file_lock():
+    return _file_lock(AWS_DIR, ".aws-mfa-login.lock")
+
+
+def metadata_file_lock():
+    return _file_lock(APP_STATE_DIR, ".metadata.lock")
 
 
 def _new_ini() -> configparser.RawConfigParser:
@@ -191,16 +220,27 @@ def load_settings() -> dict[str, Any]:
     saved = load_json(SETTINGS_PATH, {})
     if isinstance(saved, dict):
         settings.update({key: value for key, value in saved.items() if key in settings})
-    settings["session_duration_seconds"] = min(
-        129_000, max(900, int(settings["session_duration_seconds"]))
+    def safe_int(key: str, minimum: int, maximum: int | None = None) -> int:
+        try:
+            value = int(settings[key])
+        except (TypeError, ValueError):
+            value = int(DEFAULT_SETTINGS[key])
+        value = max(minimum, value)
+        return min(maximum, value) if maximum is not None else value
+
+    settings["session_duration_seconds"] = safe_int(
+        "session_duration_seconds", 900, 129_000
     )
-    settings["key_expiration_days"] = min(
-        365, max(1, int(settings["key_expiration_days"]))
+    settings["key_expiration_days"] = safe_int(
+        "key_expiration_days", 1, 365
     )
-    settings["key_warning_days"] = max(1, int(settings["key_warning_days"]))
-    settings["notifications_lead_minutes"] = min(
-        120, max(1, int(settings["notifications_lead_minutes"]))
+    settings["key_warning_days"] = safe_int("key_warning_days", 1)
+    settings["notifications_lead_minutes"] = safe_int(
+        "notifications_lead_minutes", 1, 120
     )
+    for key in ("notifications_enabled", "auto_sign_in_on_expire"):
+        if not isinstance(settings[key], bool):
+            settings[key] = DEFAULT_SETTINGS[key]
     if settings["extra_key_policy"] not in {"prompt", "deactivate", "delete"}:
         settings["extra_key_policy"] = "prompt"
     return settings
@@ -258,12 +298,19 @@ def resolve_region(profile: str, config: configparser.RawConfigParser) -> str:
     if config.has_section(section):
         region = config[section].get("region", "").strip()
         if region:
-            return region
-    return (
+            return validate_region(region)
+    return validate_region((
         os.environ.get("AWS_REGION")
         or os.environ.get("AWS_DEFAULT_REGION")
         or DEFAULT_REGION
-    ).strip()
+    ).strip())
+
+
+def validate_region(region: str) -> str:
+    value = region.strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])?", value):
+        raise AWSMFAError("The configured AWS region is invalid.")
+    return value
 
 
 def resolve_mfa_serial(
@@ -339,14 +386,24 @@ def profile_statuses() -> list[ProfileStatus]:
     for long_term in long_term_profiles(credentials):
         name = display_name(long_term)
         expiration = None
+        session_complete = False
         if credentials.has_section(name):
-            expiration = parse_expiration(credentials[name].get("expiration"))
-        valid = expiration is not None and expiration > now
+            session = credentials[name]
+            expiration = parse_expiration(session.get("expiration"))
+            session_complete = all(
+                session.get(key, "").strip()
+                for key in (
+                    "aws_access_key_id",
+                    "aws_secret_access_key",
+                    "aws_session_token",
+                )
+            )
+        valid = session_complete and expiration is not None and expiration > now
         if valid:
             seconds = max(0, int((expiration - now).total_seconds()))
             status_label = f"Signed in · {seconds // 3600}h {(seconds % 3600) // 60}m left"
             state = "active"
-        elif expiration is not None:
+        elif expiration is not None and session_complete:
             status_label = "Session expired — sign in again"
             state = "expired"
         else:
@@ -384,7 +441,7 @@ class SigV4QueryClient:
         if not access_key_id or not secret_access_key:
             raise AWSMFAError("AWS credentials are incomplete.")
         self.service = service
-        self.region = region
+        self.region = validate_region(region)
         self.access_key_id = access_key_id
         self.secret_access_key = secret_access_key
         self.session_token = session_token
@@ -494,6 +551,30 @@ def _base_credentials(
     return access_key, secret
 
 
+def _ensure_session_section_available(
+    credentials: configparser.RawConfigParser,
+    long_term_profile: str,
+) -> None:
+    name = display_name(long_term_profile)
+    if not credentials.has_section(name):
+        return
+    section = credentials[name]
+    has_permanent_keys = bool(
+        section.get("aws_access_key_id", "").strip()
+        and section.get("aws_secret_access_key", "").strip()
+    )
+    is_managed_session = bool(
+        section.get("aws_session_token", "").strip()
+        or section.get("aws_security_token", "").strip()
+        or section.get("expiration", "").strip()
+    )
+    if has_permanent_keys and not is_managed_session:
+        raise AWSMFAError(
+            f"Cannot create the {name} MFA session because an unrelated "
+            f"[{name}] credentials profile already exists."
+        )
+
+
 def discover_mfa_devices(profile: str) -> list[str]:
     credentials = load_ini(CREDENTIALS_PATH)
     access_key, secret = _base_credentials(profile, credentials)
@@ -548,15 +629,27 @@ def create_session(
     ):
         raise AWSMFAError("AWS returned incomplete temporary credentials.")
     name = display_name(profile)
-    if not credentials.has_section(name):
-        credentials.add_section(name)
-    section = credentials[name]
-    section["aws_access_key_id"] = temporary.access_key_id
-    section["aws_secret_access_key"] = temporary.secret_access_key
-    section["aws_session_token"] = temporary.session_token
-    section["aws_security_token"] = temporary.session_token
-    section["expiration"] = expiration_string(temporary.expiration)
-    save_ini(credentials, CREDENTIALS_PATH)
+    with credential_file_lock():
+        # Reload after the network request so another completed sign-in is merged,
+        # not overwritten by this operation's stale pre-request snapshot.
+        credentials = load_ini(CREDENTIALS_PATH)
+        if not credentials.has_section(profile):
+            raise AWSMFAError(f"Profile {name} was removed during sign-in.")
+        current_access_key, current_secret = _base_credentials(profile, credentials)
+        if current_access_key != access_key or current_secret != secret:
+            raise AWSMFAError(
+                f"Profile {name} changed during sign-in. Please try again."
+            )
+        _ensure_session_section_available(credentials, profile)
+        if not credentials.has_section(name):
+            credentials.add_section(name)
+        section = credentials[name]
+        section["aws_access_key_id"] = temporary.access_key_id
+        section["aws_secret_access_key"] = temporary.secret_access_key
+        section["aws_session_token"] = temporary.session_token
+        section["aws_security_token"] = temporary.session_token
+        section["expiration"] = expiration_string(temporary.expiration)
+        save_ini(credentials, CREDENTIALS_PATH)
     log("INFO", f"Authenticated profile {name}")
     return temporary
 
@@ -564,11 +657,12 @@ def create_session(
 def persist_mfa_serial(profile: str, serial: str) -> None:
     if not is_totp_serial(serial):
         raise AWSMFAError("Only TOTP virtual or hardware MFA devices are supported.")
-    credentials = load_ini(CREDENTIALS_PATH)
-    if not credentials.has_section(profile):
-        raise AWSMFAError(f"Profile {display_name(profile)} does not exist.")
-    credentials[profile]["aws_mfa_device"] = serial.strip()
-    save_ini(credentials, CREDENTIALS_PATH)
+    with credential_file_lock():
+        credentials = load_ini(CREDENTIALS_PATH)
+        if not credentials.has_section(profile):
+            raise AWSMFAError(f"Profile {display_name(profile)} does not exist.")
+        credentials[profile]["aws_mfa_device"] = serial.strip()
+        save_ini(credentials, CREDENTIALS_PATH)
 
 
 def session_client(profile: str, service: str) -> SigV4QueryClient:
@@ -578,6 +672,15 @@ def session_client(profile: str, service: str) -> SigV4QueryClient:
     if not credentials.has_section(name):
         raise AWSMFAError(f"No MFA session exists for {name}.")
     section = credentials[name]
+    if not all(
+        section.get(key, "").strip()
+        for key in (
+            "aws_access_key_id",
+            "aws_secret_access_key",
+            "aws_session_token",
+        )
+    ):
+        raise AWSMFAError(f"The MFA session for {name} is incomplete.")
     return SigV4QueryClient(
         service,
         "us-east-1" if service == "iam" else resolve_region(profile, config),
@@ -593,7 +696,22 @@ def refresh_metadata(profile: str) -> dict[str, Any]:
     base_access_key, base_secret = _base_credentials(profile, credentials)
     name = display_name(profile)
     session = credentials[name] if credentials.has_section(name) else None
-    use_session = bool(session and session.get("aws_session_token", "").strip())
+    session_expiration = (
+        parse_expiration(session.get("expiration")) if session is not None else None
+    )
+    use_session = bool(
+        session
+        and session_expiration
+        and session_expiration > _utcnow()
+        and all(
+            session.get(key, "").strip()
+            for key in (
+                "aws_access_key_id",
+                "aws_secret_access_key",
+                "aws_session_token",
+            )
+        )
+    )
     access_key = (
         session.get("aws_access_key_id", "").strip() if use_session else base_access_key
     )
@@ -602,11 +720,21 @@ def refresh_metadata(profile: str) -> dict[str, Any]:
     )
     token = session.get("aws_session_token", "").strip() if use_session else None
     region = resolve_region(profile, config)
-    item: dict[str, Any] = {"lastFetched": _utcnow().isoformat()}
+    with _METADATA_LOCK, metadata_file_lock():
+        stored = load_json(METADATA_PATH, {})
+        existing = (
+            stored.get(profile, {}).copy()
+            if isinstance(stored, dict)
+            and isinstance(stored.get(profile), dict)
+            else {}
+        )
+    item: dict[str, Any] = existing
+    refreshed = False
     try:
         identity = SigV4QueryClient(
             "sts", region, access_key, secret, token
         ).call("GetCallerIdentity")
+        refreshed = True
         item["accountId"] = _find_text(identity, "Account")
         arn = _find_text(identity, "Arn") or ""
         if ":user/" in arn:
@@ -619,6 +747,7 @@ def refresh_metadata(profile: str) -> dict[str, Any]:
         root = SigV4QueryClient(
             "iam", "us-east-1", access_key, secret, token
         ).call("ListAccessKeys")
+        refreshed = True
         for member in _children_named(root, "member"):
             key_id = _find_text(member, "AccessKeyId")
             if key_id != base_access_key:
@@ -636,7 +765,10 @@ def refresh_metadata(profile: str) -> dict[str, Any]:
             break
     except AWSMFAError:
         pass
-    with _METADATA_LOCK:
+    if not refreshed:
+        return existing
+    item["lastFetched"] = _utcnow().isoformat()
+    with _METADATA_LOCK, metadata_file_lock():
         all_metadata = load_json(METADATA_PATH, {})
         if not isinstance(all_metadata, dict):
             all_metadata = {}
@@ -733,23 +865,34 @@ def rotate_access_key(profile: str) -> str:
     if not new_access_key or not new_secret:
         raise AWSMFAError("AWS returned an incomplete replacement key.")
 
-    backup = load_ini(DEACTIVATED_PATH)
-    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_section = f"{profile}_deactivated_{stamp}"
-    backup.add_section(backup_section)
-    backup[backup_section].update(
-        {
-            "aws_access_key_id": old_access_key,
-            "aws_secret_access_key": old_secret,
-            "deactivated_at": _utcnow().strftime("%Y-%m-%d %H:%M:%S UTC"),
-            "original_profile": profile,
-        }
-    )
     try:
-        save_ini(backup, DEACTIVATED_PATH)
-        credentials[profile]["aws_access_key_id"] = new_access_key
-        credentials[profile]["aws_secret_access_key"] = new_secret
-        save_ini(credentials, CREDENTIALS_PATH)
+        with credential_file_lock():
+            credentials = load_ini(CREDENTIALS_PATH)
+            current_access_key, current_secret = _base_credentials(
+                profile, credentials
+            )
+            if current_access_key != old_access_key or current_secret != old_secret:
+                raise AWSMFAError(
+                    "The profile changed during rotation; the replacement was cancelled."
+                )
+            backup = load_ini(DEACTIVATED_PATH)
+            stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+            backup_section = f"{profile}_deactivated_{stamp}"
+            backup.add_section(backup_section)
+            backup[backup_section].update(
+                {
+                    "aws_access_key_id": old_access_key,
+                    "aws_secret_access_key": old_secret,
+                    "deactivated_at": _utcnow().strftime(
+                        "%Y-%m-%d %H:%M:%S UTC"
+                    ),
+                    "original_profile": profile,
+                }
+            )
+            save_ini(backup, DEACTIVATED_PATH)
+            credentials[profile]["aws_access_key_id"] = new_access_key
+            credentials[profile]["aws_secret_access_key"] = new_secret
+            save_ini(credentials, CREDENTIALS_PATH)
     except Exception:
         # Do not leave an untracked active key if the local atomic write fails.
         try:
@@ -767,7 +910,12 @@ def rotate_access_key(profile: str) -> str:
 
 
 def upsert_profile(
-    name: str, access_key_id: str, secret_access_key: str, mfa_serial: str
+    name: str,
+    access_key_id: str,
+    secret_access_key: str,
+    mfa_serial: str,
+    *,
+    allow_existing: bool = False,
 ) -> str:
     clean_name = name.strip()
     if clean_name.endswith(LONG_TERM_SUFFIX):
@@ -781,42 +929,47 @@ def upsert_profile(
     if not is_totp_serial(mfa_serial):
         raise AWSMFAError("Enter a TOTP-compatible MFA device ARN.")
     long_term = clean_name + LONG_TERM_SUFFIX
-    credentials = load_ini(CREDENTIALS_PATH)
-    if not credentials.has_section(long_term):
-        credentials.add_section(long_term)
-    credentials[long_term].update(
-        {
-            "aws_access_key_id": access_key_id.strip(),
-            "aws_secret_access_key": secret_access_key.strip(),
-            "aws_mfa_device": mfa_serial.strip(),
-        }
-    )
-    save_ini(credentials, CREDENTIALS_PATH)
+    with credential_file_lock():
+        credentials = load_ini(CREDENTIALS_PATH)
+        if credentials.has_section(long_term) and not allow_existing:
+            raise AWSMFAError(f"Profile {clean_name} already exists.")
+        _ensure_session_section_available(credentials, long_term)
+        if not credentials.has_section(long_term):
+            credentials.add_section(long_term)
+        credentials[long_term].update(
+            {
+                "aws_access_key_id": access_key_id.strip(),
+                "aws_secret_access_key": secret_access_key.strip(),
+                "aws_mfa_device": mfa_serial.strip(),
+            }
+        )
+        save_ini(credentials, CREDENTIALS_PATH)
     log("INFO", f"Saved profile {clean_name}")
     return long_term
 
 
 def delete_profile(profile: str) -> None:
-    credentials = load_ini(CREDENTIALS_PATH)
-    config = load_ini(CONFIG_PATH)
     name = display_name(profile)
-    changed = False
-    for section in (profile, name):
-        if credentials.remove_section(section):
-            changed = True
-    if changed:
-        save_ini(credentials, CREDENTIALS_PATH)
-    config_changed = False
-    for section in (
-        config_section_name(profile),
-        config_section_name(name),
-        profile,
-        name,
-    ):
-        if config.remove_section(section):
-            config_changed = True
-    if config_changed:
-        save_ini(config, CONFIG_PATH)
+    with credential_file_lock():
+        credentials = load_ini(CREDENTIALS_PATH)
+        config = load_ini(CONFIG_PATH)
+        changed = False
+        for section in (profile, name):
+            if credentials.remove_section(section):
+                changed = True
+        if changed:
+            save_ini(credentials, CREDENTIALS_PATH)
+        config_changed = False
+        for section in (
+            config_section_name(profile),
+            config_section_name(name),
+            profile,
+            name,
+        ):
+            if config.remove_section(section):
+                config_changed = True
+        if config_changed:
+            save_ini(config, CONFIG_PATH)
     if changed or config_changed:
         log("INFO", f"Deleted profile {name}")
 
