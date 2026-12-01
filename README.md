@@ -7,13 +7,13 @@ Manage MFA-backed AWS sessions across multiple profiles. This repository include
 - **Windows tray app** (WPF / .NET 8) — [`windows/AWSMFALogin/`](windows/AWSMFALogin/)
 - **Linux GNOME extension** (GNOME Shell 51 + GTK4/Libadwaita) — [`linux/`](linux/)
 
-See **[Native apps (macOS & Windows)](#native-apps-macos--windows)** for tray/menu-bar features, settings, and AWS API behavior. The sections below on installation and configuration apply primarily to the **CLI** unless noted.
+See **[Desktop apps (macOS, Windows & Linux GNOME)](#desktop-apps-macos-windows--linux-gnome)** for tray/top-bar features, settings, and AWS API behavior. The general installation and command-reference sections below apply primarily to the **CLI** unless noted.
 
 ## Features
 
-Features shared by all three tools unless noted.
+Features shared by all four interfaces unless noted.
 
-### Core (CLI + macOS + Windows)
+### Core (CLI + macOS + Windows + Linux GNOME)
 
 - 🔐 **Multi-profile support** — sign in to one, several, or all profiles at once
 - ⏱️ **Session tracking** — skips profiles that already have a valid, unexpired MFA session
@@ -24,16 +24,17 @@ Features shared by all three tools unless noted.
 - 👤 **Identity display** — shows IAM username and account ID after successful login
 - 📝 **Logging** — daily log files, no secrets written (CLI: `output/`; apps: platform app-support path)
 
-### Native apps only (macOS + Windows)
+### Desktop apps only (macOS + Windows + Linux GNOME)
 
 - 🟢 **Live session status** — per-account icons: active (✓), inactive (○), expired (⚠)
 - 🔍 **MFA auto-discovery** — calls `iam:ListMFADevices` when `aws_mfa_device` is missing; TOTP-only (virtual / hardware OTP); U2F and WebAuthn rejected with a clear message; discovered ARN cached
-- 🖊️ **Edit credentials file** — creates `~/.aws/credentials` from a template if missing, opens in your editor; blocks sign-in until placeholders are replaced
+- 🖊️ **Profile management** — macOS and Windows can create/open the credentials file; Linux provides a structured profile editor for adding, updating, pasting, and deleting profiles
 - 🔔 **OS notifications** — expiring / expired sessions and rotation warnings; click to trigger sign-in
 - ⏰ **Auto sign-in on expire** — optional: opens the MFA panel the moment a session expires
 - 🌐 **Open AWS Console** — browser deep-link to `https://<accountId>.signin.aws.amazon.com/console` (no credentials in URL)
-- 🔁 **Runs at login** — enabled automatically on first launch (macOS Login Items / Windows `Run` key)
+- 🔁 **Runs at login** — macOS Login Items, Windows `Run` key, or an enabled GNOME extension
 - 🪟 **Main window (macOS)** — opening the app from Finder, Spotlight, or Launchpad shows a window with the same profiles, sign-in actions, and settings. Use it when the menu bar is too full for the icon. A login-item start leaves the window closed.
+- 🐧 **Standalone GNOME window** — open **AWS MFA Login** from the Applications overview; closing the window leaves the top-bar extension running
 - 🛡️ **Single instance** — a new launch replaces any older running instance
 
 ### Python CLI only
@@ -41,7 +42,7 @@ Features shared by all three tools unless noted.
 - 🎨 **Color-coded output** — clear status indicators in the terminal
 - 🐛 **Debug mode** — verbose output with `--debug`
 
-## Requirements
+## CLI requirements
 
 - Python 3.7+
 - macOS, Linux, or Windows
@@ -49,7 +50,7 @@ Features shared by all three tools unless noted.
 
 ## macOS menu bar app (Swift)
 
-Native menu bar utility under [`macos/AWSMFALogin/`](macos/AWSMFALogin/) — same profile layout and STS session model as the CLI. Feature list: **[Native apps](#native-apps-macos--windows)**. Logs: `~/Library/Application Support/AWSMFALogin/logs/` (no secrets).
+Native menu bar utility under [`macos/AWSMFALogin/`](macos/AWSMFALogin/) — same profile layout and STS session model as the CLI. Feature list: **[Desktop apps](#desktop-apps-macos-windows--linux-gnome)**. Logs: `~/Library/Application Support/AWSMFALogin/logs/` (no secrets).
 
 Opening the app (Finder, Spotlight, Launchpad, or `open`) shows a **window** with the profile list, sign-in actions, Profile Editor, and Settings. Closing the window leaves the app running. The menu bar menu includes **Show Window**. A start from **Open at Login** stays in the menu bar with the window closed.
 
@@ -137,7 +138,7 @@ This runs **`make-app-bundle.sh`**, copies the repo **`README.md`** and an **`IN
 
 ## Windows tray app (.NET 8 / WPF)
 
-Native tray utility under [`windows/AWSMFALogin/`](windows/AWSMFALogin/) — parity with the macOS app. More detail: **[Native apps](#native-apps-macos--windows)** and [`windows/AWSMFALogin/README.md`](windows/AWSMFALogin/README.md). Logs: `%LOCALAPPDATA%\AWSMFALogin\logs\`. Preferences: `%LOCALAPPDATA%\AWSMFALogin\settings.json`.
+Native tray utility under [`windows/AWSMFALogin/`](windows/AWSMFALogin/) — parity with the macOS app. More detail: **[Desktop apps](#desktop-apps-macos-windows--linux-gnome)** and [`windows/AWSMFALogin/README.md`](windows/AWSMFALogin/README.md). Logs: `%LOCALAPPDATA%\AWSMFALogin\logs\`. Preferences: `%LOCALAPPDATA%\AWSMFALogin\settings.json`.
 
 **Requirements:** Windows 10/11 (x64), [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) to build, and PowerShell 7+ (`pwsh`). End users do **not** need .NET installed because the build is published self-contained. Optional: [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) for the installer.
 
@@ -181,6 +182,24 @@ GTK4, and Libadwaita. It has no boto3 or AWS CLI runtime dependency: the bundled
 standard-library Python helper signs STS and IAM requests directly with AWS
 Signature Version 4.
 
+**Requirements:** GNOME Shell 51, Python 3, GTK 4, Libadwaita 1.4 or newer, and
+Python GObject bindings. Wayland and X11 are supported.
+
+Install the UI dependencies:
+
+```bash
+# Ubuntu / Debian
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+
+# Fedora
+sudo dnf install python3-gobject gtk4 libadwaita
+
+# Arch
+sudo pacman -S python-gobject gtk4 libadwaita
+```
+
+Install the extension and Applications launcher for the current user:
+
 ```bash
 cd linux
 ./install.sh
@@ -191,6 +210,27 @@ creates an **AWS MFA Login** launcher in the Applications overview. See
 [`linux/README.md`](linux/README.md) for distribution dependencies, packaging,
 testing, architecture, and security notes.
 
+If GNOME cannot enable it immediately, log out and back in, then run:
+
+```bash
+gnome-extensions enable aws-mfa-login@local
+```
+
+The top-bar key shows the number of active sessions. Its menu provides per-profile
+status, sign-in, forced renewal, sign-in-all, Profile Editor, Settings, and AWS
+Console actions. Green icons indicate authenticated profiles; red icons indicate
+profiles that need authentication. The same actions are available from the
+standalone window. Closing that window does not disable the extension.
+
+Build a versioned GNOME Shell 51 archive with:
+
+```bash
+cd linux
+./build-extension.sh
+```
+
+Output: `linux/dist/AWS-MFA-Login-<version>-gnome-shell-51.zip`.
+
 ### Bumping the marketing version
 
 The repo has a **single source of truth** for the marketing version: the **`VERSION`** file at the repo root (e.g. `1.6.6`). All build paths read it automatically:
@@ -200,38 +240,39 @@ The repo has a **single source of truth** for the marketing version: the **`VERS
 - Inno Setup installer — `installer/AWSMFALogin.iss` reads `VERSION` via the Inno preprocessor (`FileOpen` / `FileRead`) and uses it for `AppVersion`, `VersionInfoVersion`, and `OutputBaseFilename`.
 - GNOME — `linux/build-extension.sh` includes `VERSION` in the extension archive filename.
 
-To cut a new release, edit **`VERSION`**, commit, and run the platform-specific build script. Both binaries and the installer will pick up the new value with no further edits.
+To cut a new release, edit **`VERSION`**, commit, and run the platform-specific build script. The desktop binaries, installers, and GNOME archive will pick up the new value with no further edits.
 
-## Native apps (macOS & Windows)
+## Desktop apps (macOS, Windows & Linux GNOME)
 
-Both native apps share the same behavior. They read and write `~/.aws/credentials` and `~/.aws/config` (Windows: `%USERPROFILE%\.aws\`), use the **`{profile}-long-term`** / **`{profile}`** naming convention, and keep long-term keys unchanged while refreshing MFA session profiles via **`sts:GetSessionToken`**.
+The three desktop interfaces share the same session model. They read and write `~/.aws/credentials` and `~/.aws/config` (Windows: `%USERPROFILE%\.aws\`), use the **`{profile}-long-term`** / **`{profile}`** naming convention, and keep long-term keys unchanged while refreshing MFA session profiles via **`sts:GetSessionToken`**.
 
 ### Menu and session status
 
-- **Tray / menu bar icon** — click to open the menu; credentials are re-read from disk on each open (and when the app becomes active on macOS).
+- **Tray / menu bar / GNOME top-bar icon** — click to open the menu; credentials are re-read regularly and after relevant actions.
 - **Main window (macOS)** — same profiles, status, sign-in, Profile Editor, and settings as the menu. Shown when you open the app. **Show Window** in the menu opens it too. Closing the window leaves the app running. A login-item start keeps the window closed.
+- **Main window (Linux GNOME)** — launch it from the Applications overview or **Show Window** in the top-bar menu. Closing it leaves the extension running.
 - **Status icons** per account — active session (✓), no session (○), expired session (⚠).
 - **Per-account submenu** — IAM user, account ID, access key age, and rotation warnings when metadata is available.
 - **Sign in** — enabled only when a new session is needed; disabled for already-active sessions.
-- **Force new session…** — only when the session is expired (not for accounts that were never signed in).
+- **Force new session…** — refreshes temporary credentials before their normal expiration when the platform exposes the action.
 - **Sign in to all profiles…** — same skip-on-valid-session behavior as `aws_mfa_login.py --all`.
 - **Open AWS Console…** — opens `https://<accountId>.signin.aws.amazon.com/console` in the default browser. No STS federation, no temporary credentials in the URL; the user signs in manually. Account ID comes from cached metadata or the MFA device ARN.
 - If **`~/.aws/credentials` is missing**, the menu shows a setup hint and **How to setup credentials** (Settings).
 
 ### MFA sign-in flow
 
-- Compact MFA window with **profile name**, **account ID** (from MFA ARN), spaced 6-digit entry, and focus in the code field on open.
-- MFA window stays **above normal windows**; clicking the tray/menu icon again brings it to the front if buried.
+- Compact MFA window with **profile name**, **account ID** (from MFA ARN), 6-digit entry, and focus in the code field on open.
+- The MFA prompt is modal to its desktop app; macOS and Windows also bring an existing prompt forward when the tray/menu action is invoked again.
 - **TOTP only** — virtual MFA (`arn:aws:iam::…:mfa/…`) and compatible hardware OTP. U2F, WebAuthn, and SMS devices are filtered out of auto-discovery and rejected if pasted manually.
 - **MFA device auto-discovery** — when `aws_mfa_device` / `mfa_serial` is not set, the app calls **`iam:ListMFADevices`** with long-term keys, picks the only TOTP device, or shows a picker if several exist. The chosen ARN is cached as **`aws_mfa_device`** in the long-term profile section. If the API returns no devices, sign-in fails with a clear message to enable MFA in the console. If IAM denies listing, the user is prompted to paste the TOTP ARN once (then cached).
 - **Sign-in success** — OS notification toast (not the first menu row).
-- Placeholder credentials (`AKIA_KEY_HERE`, etc.) block sign-in until replaced via **Settings → Edit credentials file**.
+- Placeholder credentials (`AKIA_KEY_HERE`, etc.) block sign-in until replaced through the credentials editor or Linux **Profile Editor**.
 
 ### Settings (gear / Settings submenu)
 
 | Setting | Default | Notes |
 |---|---|---|
-| Open at Login | **on after first launch** (macOS Login Item / Windows `Run` key) | Can be turned off anytime |
+| Open at Login | **on after first launch** (macOS Login Item / Windows `Run` key); automatic while the GNOME extension is enabled | Disable the GNOME extension to stop it loading with the Shell session |
 | MFA session duration | 12 h | 15 min – **129,000 s** (~35.8 h) |
 | Access key max age | 365 days | 1 – 365 |
 | Rotation warning window | 30 days | How early to warn before max age |
@@ -239,18 +280,18 @@ Both native apps share the same behavior. They read and write `~/.aws/credential
 | Notifications → Enable expiry banners | on | OS toasts for expiring / expired sessions and rotation |
 | Notify before expiration | 15 min | 5 / 10 / 15 / 30 / 60 minutes |
 | Auto sign-in when session expires | off | Opens MFA panel when a session expires (throttled if user cancels) |
-| Edit credentials file | — | Creates `~/.aws/credentials` from template if missing, opens in default editor |
+| Edit credentials / Profile Editor | — | macOS and Windows open the credentials file; Linux provides structured add, update, paste, and delete actions |
 | How to setup credentials | — | In-app help for `~/.aws` layout |
 | About | — | Marketing version from repo **`VERSION`** file; macOS also shows auto-incrementing build number |
 
-macOS: **Send test notification** under Notifications. **Open logs folder** in Settings.
+macOS: **Send test notification** under Notifications. **Open logs folder** in Settings. Linux settings are stored under `~/.config/com.github.yadox666.AWSMFALogin/`.
 
 ### Background behavior and AWS API usage
 
 - **Every 60 seconds** — re-reads `~/.aws/credentials` locally for session expiry, notification triggers, and menu state. **No AWS calls** on this timer.
 - **On user action** (menu open, app activate, after sign-in) — may refresh metadata (**`sts:GetCallerIdentity`**, **`iam:ListAccessKeys`**) with a **60 s throttle** per profile.
 - **During sign-in** — STS + IAM as needed (session token, optional rotation, extra keys, MFA discovery).
-- **Single instance** — launching a newer build terminates an older running instance (same app id).
+- **Single instance** — subsequent launches route actions to the existing desktop-app process.
 - Short-lived messages (e.g. console opened) use **OS notifications**, not the top menu row.
 
 ### macOS distribution notes
@@ -407,14 +448,14 @@ mfa_serial = arn:aws:iam::987654321098:mfa/dev-user
 
 ### MFA Serial Configuration
 
-Supported field names (CLI and native apps):
+Supported field names (CLI and desktop apps):
 
 - `mfa_serial` — standard name
-- `aws_mfa_device` — preferred for native apps (auto-discovery writes here)
+- `aws_mfa_device` — preferred for desktop apps (auto-discovery writes here)
 
 **Python CLI** — looks in local files only (`~/.aws/config` first, then `~/.aws/credentials`). If not found, you are prompted manually. The CLI does **not** call AWS before MFA, to avoid CloudTrail events with long-term keys.
 
-**Native apps (macOS / Windows)** — same file lookup first. If the ARN is missing, they call **`iam:ListMFADevices`** (when permitted), cache the TOTP device as `aws_mfa_device`, or prompt once for a manual TOTP ARN. Only TOTP-compatible devices are accepted. See **[Native apps](#native-apps-macos--windows)**.
+**Desktop apps (macOS / Windows / Linux GNOME)** — same file lookup first. If the ARN is missing, they call **`iam:ListMFADevices`** (when permitted), cache the TOTP device as `aws_mfa_device`, or prompt once for a manual TOTP ARN when discovery fails. If AWS successfully reports no devices, the app directs the user to register one first. Only TOTP-compatible devices are accepted. See **[Desktop apps](#desktop-apps-macos-windows--linux-gnome)**.
 
 ### Access Key Rotation Reminder
 
@@ -806,7 +847,7 @@ Enter MFA token for prod: 654321
 
 **CLI** — couldn't find the MFA ARN in config files. Add `mfa_serial` or `aws_mfa_device`, or enter it when prompted.
 
-**Native apps** — possible causes:
+**Desktop apps** — possible causes:
 
 1. **No MFA registered** — `ListMFADevices` returned empty. Enable a TOTP MFA device in IAM (Security credentials → MFA → Authenticator app).
 2. **Only U2F / WebAuthn / SMS** — add a virtual TOTP MFA; security keys cannot be used for `sts:GetSessionToken` token codes.
