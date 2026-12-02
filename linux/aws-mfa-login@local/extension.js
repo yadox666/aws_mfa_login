@@ -384,9 +384,9 @@ export default class AWSMFALoginExtension extends Extension {
         return `${this.path}/helpers/app.py`;
     }
 
-    async runBackend(arguments) {
+    async runBackend(args) {
         const process = Gio.Subprocess.new(
-            [this._python, this._backendPath, ...arguments],
+            [this._python, this._backendPath, ...args],
             Gio.SubprocessFlags.STDOUT_PIPE |
                 Gio.SubprocessFlags.STDERR_SILENCE
         );
@@ -406,10 +406,10 @@ export default class AWSMFALoginExtension extends Extension {
         };
     }
 
-    launchHelper(arguments) {
+    launchHelper(args) {
         try {
             Gio.Subprocess.new(
-                [this._python, this._appPath, ...arguments],
+                [this._python, this._appPath, ...args],
                 Gio.SubprocessFlags.NONE
             );
         } catch (error) {

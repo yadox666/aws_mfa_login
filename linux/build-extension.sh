@@ -18,7 +18,7 @@ python3 -m py_compile \
 python3 -m json.tool "$SOURCE/metadata.json" >/dev/null
 
 if command -v node >/dev/null; then
-	node --check "$SOURCE/extension.js"
+	node --input-type=module --check <"$SOURCE/extension.js"
 fi
 
 mkdir -p "$DIST"
