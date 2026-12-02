@@ -193,7 +193,12 @@ class Dialogs:
         cancel.connect("clicked", lambda _button: finish(None))
         window.connect("close-request", closed)
         window.present()
-        GLib.idle_add(entry.grab_focus)
+
+        def focus_entry_once() -> bool:
+            entry.grab_focus()
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(focus_entry_once)
         loop.run()
         return result["value"]
 
