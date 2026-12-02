@@ -10,6 +10,7 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
@@ -21,6 +22,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 const REFRESH_SECONDS = 60;
 
 class AWSMFAIndicator extends PanelMenu.Button {
+    static {
+        GObject.registerClass(this);
+    }
+
     constructor(extension) {
         super(0.0, _('AWS MFA Login'), false);
         this._extension = extension;
