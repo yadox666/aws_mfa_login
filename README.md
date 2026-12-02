@@ -9,6 +9,20 @@ Manage MFA-backed AWS sessions across multiple profiles. This repository include
 
 See **[Desktop apps (macOS, Windows & Linux GNOME)](#desktop-apps-macos-windows--linux-gnome)** for tray/top-bar features, settings, and AWS API behavior. The general installation and command-reference sections below apply primarily to the **CLI** unless noted.
 
+## Download the latest release
+
+**[Download AWS MFA Login for macOS, Windows, or Linux](https://github.com/yadox666/aws_mfa_login/releases/latest)**
+
+Choose the archive for your platform:
+
+- `macos-arm64` — Apple Silicon Macs
+- `macos-x86_64` — Intel Macs
+- `win-x64` — Windows 10/11 x64
+- `gnome-shell-46-51` — Linux with GNOME Shell 46 through 51
+
+The release also includes `SHA256SUMS` so downloads can be verified before
+installation.
+
 ## Features
 
 Features shared by all four interfaces unless noted.
