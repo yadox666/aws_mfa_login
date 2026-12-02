@@ -261,6 +261,7 @@ The three desktop interfaces share the same session model. They read and write `
 - **Per-account submenu** — IAM user, account ID, access key age, and rotation warnings when metadata is available.
 - **Sign in** — enabled only when a new session is needed; disabled for already-active sessions.
 - **Force new session…** — refreshes temporary credentials before their normal expiration when the platform exposes the action.
+- **Close session…** — removes only the selected profile's temporary MFA credentials after confirmation; long-term credentials and AWS configuration are preserved.
 - **Sign in to all profiles…** — same skip-on-valid-session behavior as `aws_mfa_login.py --all`.
 - **Open AWS Console…** — opens `https://<accountId>.signin.aws.amazon.com/console` in the default browser. No STS federation, no temporary credentials in the URL; the user signs in manually. Account ID comes from cached metadata or the MFA device ARN.
 - If **`~/.aws/credentials` is missing**, the menu shows a setup hint and **How to setup credentials** (Settings).

@@ -146,6 +146,25 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(config.has_section("profile demo-long-term"))
         self.assertFalse(config.has_section("profile demo"))
 
+    def test_close_session_only_removes_temporary_credentials(self):
+        future = backend.expiration_string(
+            backend._utcnow() + dt.timedelta(hours=2)
+        )
+        self._write_credentials(future)
+        config = backend._new_ini()
+        config.add_section("profile demo")
+        config["profile demo"]["region"] = "eu-west-1"
+        backend.save_ini(config, backend.CONFIG_PATH)
+
+        self.assertTrue(backend.close_session("demo-long-term"))
+
+        credentials = backend.load_ini(backend.CREDENTIALS_PATH)
+        config = backend.load_ini(backend.CONFIG_PATH)
+        self.assertTrue(credentials.has_section("demo-long-term"))
+        self.assertFalse(credentials.has_section("demo"))
+        self.assertTrue(config.has_section("profile demo"))
+        self.assertFalse(backend.close_session("demo-long-term"))
+
     def test_sigv4_uses_authorization_header_not_query_secrets(self):
         response = b"""<GetCallerIdentityResponse>
           <GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult>

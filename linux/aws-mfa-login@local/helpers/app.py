@@ -285,6 +285,7 @@ class ProfileRow(Adw.ActionRow):
         menu = Gio.Menu()
         if profile.session_valid:
             menu.append("Force new session…", f"app.sign-in::{profile.long_term_name}")
+            menu.append("Close session…", f"app.close-session::{profile.long_term_name}")
             menu.append("Open AWS Console…", f"app.open-console::{profile.long_term_name}")
         else:
             menu.append("Sign in", f"app.sign-in::{profile.long_term_name}")
@@ -692,6 +693,7 @@ class AWSMFAApplication(Adw.Application):
             ("settings", lambda *_args: self.show_settings(), None),
             ("quit", lambda *_args: self.quit(), None),
             ("sign-in", self._action_sign_in, "s"),
+            ("close-session", self._action_close_session, "s"),
             ("open-console", self._action_open_console, "s"),
         ]
         for name, callback, parameter_type in actions:
@@ -721,6 +723,10 @@ class AWSMFAApplication(Adw.Application):
             self._defer(self.show_profile_editor)
         elif "--settings" in arguments:
             self._defer(self.show_settings)
+        elif "--close-session" in arguments:
+            index = arguments.index("--close-session")
+            if index + 1 < len(arguments):
+                self._defer(self.close_session, arguments[index + 1])
         elif "--open-console" in arguments:
             index = arguments.index("--open-console")
             if index + 1 < len(arguments):
@@ -770,6 +776,11 @@ class AWSMFAApplication(Adw.Application):
     ) -> None:
         self.sign_in(parameter.get_string(), False)
 
+    def _action_close_session(
+        self, _action: Gio.SimpleAction, parameter: GLib.Variant
+    ) -> None:
+        self.close_session(parameter.get_string())
+
     def _action_open_console(
         self, _action: Gio.SimpleAction, parameter: GLib.Variant
     ) -> None:
@@ -792,6 +803,29 @@ class AWSMFAApplication(Adw.Application):
             self._sign_in_impl(profile, force)
         finally:
             self._auth_in_progress = False
+        return GLib.SOURCE_REMOVE
+
+    def close_session(self, profile: str) -> bool:
+        display = backend.display_name(profile)
+        if not Dialogs.message(
+            self.parent,
+            "Close MFA session?",
+            f"Remove the temporary credentials for {display} from "
+            "~/.aws/credentials? The long-term profile will be preserved.",
+            destructive=True,
+            confirm="Close Session",
+        ):
+            return GLib.SOURCE_REMOVE
+        try:
+            backend.close_session(profile)
+        except backend.AWSMFAError as error:
+            Dialogs.message(self.parent, "Could not close session", str(error))
+            return GLib.SOURCE_REMOVE
+        self.refresh_all()
+        self._notify(
+            f"Session closed for {display}",
+            "Temporary MFA credentials were removed.",
+        )
         return GLib.SOURCE_REMOVE
 
     def _sign_in_impl(self, profile: str, force: bool = False) -> bool:

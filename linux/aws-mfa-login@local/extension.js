@@ -273,6 +273,17 @@ class AWSMFAIndicator extends PanelMenu.Button {
         item.menu.addMenuItem(signIn);
 
         if (profile.sessionValid) {
+            const closeSession = new PopupMenu.PopupMenuItem(
+                _('Close session…')
+            );
+            closeSession.connect('activate', () =>
+                this._extension.launchHelper([
+                    '--close-session',
+                    profile.longTermName,
+                ])
+            );
+            item.menu.addMenuItem(closeSession);
+
             const consoleItem = new PopupMenu.PopupMenuItem(
                 _('Open AWS Console…')
             );

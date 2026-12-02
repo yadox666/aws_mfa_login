@@ -335,6 +335,11 @@ internal sealed class TrayManager : IDisposable
                 Enabled = !_model.IsWorking,
             };
             item.DropDownItems.Add(force);
+            var closeSession = new ToolStripMenuItem("Close session…", null, (_, _) => _model.CloseSession(profile.LongTermName))
+            {
+                Enabled = !_model.IsWorking,
+            };
+            item.DropDownItems.Add(closeSession);
         }
         else
         {

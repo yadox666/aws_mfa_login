@@ -733,6 +733,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func closeSession(longTerm: String) {
+        guard !isWorking else { return }
+        let display = ProfileNaming.displayName(longTermProfile: longTerm)
+        let alert = NSAlert()
+        alert.messageText = "Close MFA session?"
+        alert.informativeText = """
+        Remove the temporary credentials for \(display) from ~/.aws/credentials? \
+        The long-term profile will be preserved.
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Close Session")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        do {
+            var credentials = try AWSINIFile.load(url: MFAConstants.awsCredentialsURL)
+            if credentials.removeSection(display) {
+                try credentials.saveAtomic(to: MFAConstants.awsCredentialsURL)
+            }
+            banner = "Session closed for \(display)."
+            refreshProfiles(clearBanner: false)
+            UserNotificationsService.shared.notifyInfo(
+                title: "Session closed for \(display)",
+                body: "Temporary MFA credentials were removed."
+            )
+        } catch {
+            banner = "Could not close session: \(error.localizedDescription)"
+        }
+    }
+
     func signInAll() {
         guard !isWorking else { return }
         isWorking = true
@@ -1090,6 +1122,10 @@ private struct MenuRootView: View {
                 Divider()
                 Button("Force new session…") {
                     model.signIn(longTerm: row.longTermName, force: true)
+                }
+                .disabled(model.isWorking)
+                Button("Close session…") {
+                    model.closeSession(longTerm: row.longTermName)
                 }
                 .disabled(model.isWorking)
                 Divider()

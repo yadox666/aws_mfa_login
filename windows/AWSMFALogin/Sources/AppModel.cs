@@ -382,6 +382,43 @@ internal sealed class AppModel
     public void SignIn(string longTerm, bool force) => RunFlow(allProfiles: false, force: force, single: longTerm);
     public void SignInAll() => RunFlow(allProfiles: true, force: false, single: null);
 
+    public async void CloseSession(string longTerm)
+    {
+        if (_isWorking) return;
+        _isWorking = true;
+        Notify();
+        var display = ProfileNaming.DisplayName(longTerm);
+        try
+        {
+            var confirmed = await UiPrompts.ConfirmDangerAsync(
+                "Close MFA session?",
+                $"Remove the temporary credentials for {display} from " +
+                $"{MfaConstants.AwsCredentialsPath}? The long-term profile will be preserved.",
+                "Close Session").ConfigureAwait(true);
+            if (!confirmed) return;
+
+            var credentials = AwsIniFile.Load(MfaConstants.AwsCredentialsPath);
+            if (credentials.RemoveSection(display))
+            {
+                credentials.SaveAtomic(MfaConstants.AwsCredentialsPath);
+            }
+            _banner = $"Session closed for {display}.";
+            RaiseInfoNotification(
+                $"Session closed for {display}",
+                "Temporary MFA credentials were removed.");
+        }
+        catch (Exception ex)
+        {
+            _banner = $"Could not close session: {ex.Message}";
+            AppLogger.Error($"CloseSession: {ex.Message}");
+        }
+        finally
+        {
+            _isWorking = false;
+            RefreshProfiles(clearBanner: false);
+        }
+    }
+
     private void RunFlow(bool allProfiles, bool force, string? single)
     {
         if (_isWorking) return;

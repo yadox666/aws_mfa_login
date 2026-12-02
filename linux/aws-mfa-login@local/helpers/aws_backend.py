@@ -974,6 +974,22 @@ def delete_profile(profile: str) -> None:
         log("INFO", f"Deleted profile {name}")
 
 
+def close_session(profile: str) -> bool:
+    if not profile.endswith(LONG_TERM_SUFFIX):
+        raise AWSMFAError("Invalid long-term profile name.")
+    name = display_name(profile)
+    with credential_file_lock():
+        credentials = load_ini(CREDENTIALS_PATH)
+        if not credentials.has_section(profile):
+            raise AWSMFAError(f"Profile {name} was not found.")
+        changed = credentials.remove_section(name)
+        if changed:
+            save_ini(credentials, CREDENTIALS_PATH)
+    if changed:
+        log("INFO", f"Closed session for {name}")
+    return changed
+
+
 def status_payload() -> dict[str, Any]:
     profiles = profile_statuses()
     return {
@@ -992,6 +1008,8 @@ def _main() -> int:
     subparsers.add_parser("refresh-all-metadata")
     metadata_parser = subparsers.add_parser("refresh-metadata")
     metadata_parser.add_argument("profile")
+    close_session_parser = subparsers.add_parser("close-session")
+    close_session_parser.add_argument("profile")
     args = parser.parse_args()
     try:
         if args.command == "status":
@@ -1004,6 +1022,10 @@ def _main() -> int:
         elif args.command == "refresh-all-metadata":
             refresh_all_metadata()
             sys.stdout.write('{"ok":true}\n')
+        elif args.command == "close-session":
+            changed = close_session(args.profile)
+            json.dump({"ok": True, "changed": changed}, sys.stdout, separators=(",", ":"))
+            sys.stdout.write("\n")
         return 0
     except AWSMFAError as error:
         json.dump({"error": str(error)}, sys.stdout, separators=(",", ":"))
