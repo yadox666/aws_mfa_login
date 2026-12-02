@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate and package the GNOME Shell 51 extension.
+# Validate and package the GNOME Shell 46-51 extension.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,7 +8,7 @@ UUID="aws-mfa-login@local"
 SOURCE="$SCRIPT_DIR/$UUID"
 VERSION="$(tr -d '[:space:]' <"$REPO_ROOT/VERSION")"
 DIST="$SCRIPT_DIR/dist"
-OUTPUT="$DIST/AWS-MFA-Login-${VERSION}-gnome-shell-51.zip"
+OUTPUT="$DIST/AWS-MFA-Login-${VERSION}-gnome-shell-46-51.zip"
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/aws-mfa-gnome.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 

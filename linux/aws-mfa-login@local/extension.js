@@ -1,5 +1,5 @@
 /*
- * AWS MFA Login for GNOME Shell 51.
+ * AWS MFA Login for GNOME Shell 46–51.
  *
  * SECURITY NOTES:
  * - This compositor-process code never reads or receives AWS credential values.

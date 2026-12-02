@@ -5,7 +5,7 @@ Manage MFA-backed AWS sessions across multiple profiles. This repository include
 - **Python CLI** (`aws_mfa_login.py`) — macOS, Linux, and Windows
 - **macOS menu bar app** (Swift) — [`macos/AWSMFALogin/`](macos/AWSMFALogin/)
 - **Windows tray app** (WPF / .NET 8) — [`windows/AWSMFALogin/`](windows/AWSMFALogin/)
-- **Linux GNOME extension** (GNOME Shell 51 + GTK4/Libadwaita) — [`linux/`](linux/)
+- **Linux GNOME extension** (GNOME Shell 46–51 + GTK4/Libadwaita) — [`linux/`](linux/)
 
 See **[Desktop apps (macOS, Windows & Linux GNOME)](#desktop-apps-macos-windows--linux-gnome)** for tray/top-bar features, settings, and AWS API behavior. The general installation and command-reference sections below apply primarily to the **CLI** unless noted.
 
@@ -174,18 +174,20 @@ pwsh -File scripts\make-installer.ps1
 
 This runs **`build-app.ps1`**, then compiles **`installer\AWSMFALogin.iss`** with Inno Setup to produce **`dist\AWSMFALogin-Setup.exe`**. The installer **does not require administrator rights** — it installs into `%LOCALAPPDATA%\Programs\AWSMFALogin\` (per-user). It bundles this **`README.md`** as a side-car file and offers an optional install task to enable **Open at Login** by writing to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The uninstaller cleans up `%LOCALAPPDATA%\AWSMFALogin\` (settings + logs) but leaves your `~/.aws` files alone.
 
-## Linux GNOME extension (GNOME Shell 51)
+## Linux GNOME extension (GNOME Shell 46–51)
 
 The native Linux interface under [`linux/`](linux/) mirrors the macOS top-bar menu
-and standalone profiles window using the current GNOME Shell 51 ESM framework,
+and standalone profiles window using the GNOME Shell ESM framework,
 GTK4, and Libadwaita. It has no boto3 or AWS CLI runtime dependency: the bundled
 standard-library Python helper signs STS and IAM requests directly with AWS
 Signature Version 4.
 
-**Requirements:** GNOME Shell 51, Python 3, GTK 4, Libadwaita 1.4 or newer, and
-Python GObject bindings. Wayland and X11 are supported.
+**Requirements:** GNOME Shell 46 through 51 (including Debian 13 with Shell 48),
+Python 3, GTK 4, Libadwaita 1.4 or newer, and Python GObject bindings. Wayland and
+X11 are supported.
 
-Install the UI dependencies:
+The installer can install missing dependencies with `apt`, `dnf`, or `pacman`.
+For manual installation:
 
 ```bash
 # Ubuntu / Debian
@@ -198,22 +200,26 @@ sudo dnf install python3-gobject gtk4 libadwaita
 sudo pacman -S python-gobject gtk4 libadwaita
 ```
 
-Install the extension and Applications launcher for the current user:
+Run the installer as the desktop user, without `sudo` (it requests `sudo` itself
+only if system packages are missing):
 
 ```bash
 cd linux
 ./install.sh
 ```
 
-The installer is per-user, does not use `sudo`, adds the top-bar extension, and
-creates an **AWS MFA Login** launcher in the Applications overview. See
+The installer adds or updates the per-user top-bar extension, enables it, and
+creates an **AWS MFA Login** launcher in the Applications overview. It supports
+`--check`, `--force`, `--no-deps`, and `--uninstall`. See
 [`linux/README.md`](linux/README.md) for distribution dependencies, packaging,
 testing, architecture, and security notes.
 
-If GNOME cannot enable it immediately, log out and back in, then run:
+On Wayland, log out and back in after installation or update. GNOME Shell may
+otherwise retain the previous extension metadata and continue to show **Out of
+date**. After login, verify it with:
 
 ```bash
-gnome-extensions enable aws-mfa-login@local
+gnome-extensions info aws-mfa-login@local
 ```
 
 The top-bar key shows the number of active sessions. Its menu provides per-profile
@@ -222,14 +228,14 @@ Console actions. Green icons indicate authenticated profiles; red icons indicate
 profiles that need authentication. The same actions are available from the
 standalone window. Closing that window does not disable the extension.
 
-Build a versioned GNOME Shell 51 archive with:
+Build a versioned GNOME Shell 46–51 archive with:
 
 ```bash
 cd linux
 ./build-extension.sh
 ```
 
-Output: `linux/dist/AWS-MFA-Login-<version>-gnome-shell-51.zip`.
+Output: `linux/dist/AWS-MFA-Login-<version>-gnome-shell-46-51.zip`.
 
 ### Bumping the marketing version
 

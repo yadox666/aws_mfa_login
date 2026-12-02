@@ -1,4 +1,4 @@
-# AWS MFA Login for GNOME Shell 51
+# AWS MFA Login for GNOME Shell 46–51
 
 Native GNOME port of the macOS AWS MFA Login menu-bar app. It adds a key indicator
 to the GNOME top bar and a GTK4/Libadwaita window that can also be opened from the
@@ -6,15 +6,15 @@ Applications overview.
 
 ## Platform
 
-- GNOME Shell **51** (current ESM extension framework)
+- GNOME Shell **46, 47, 48, 49, 50, or 51** (ESM extension framework)
 - Wayland or X11
 - Python 3
 - GTK 4, Libadwaita 1, and Python GObject bindings
 - No boto3, AWS CLI, Node.js, or embedded browser at runtime
 
-The extension intentionally targets only Shell 51. GNOME extensions are versioned
-against Shell internals; older Shell releases should receive separately tested
-packages rather than being declared compatible without testing.
+The extension supports the ESM-based Shell releases from 46 through 51, including
+GNOME Shell 48 on Debian 13. Earlier releases use older extension APIs and are not
+declared compatible.
 
 ## Feature parity
 
@@ -43,20 +43,9 @@ neither needed nor created.
 
 ## Install from the repository
 
-Install the UI dependencies first:
-
-```bash
-# Ubuntu / Debian
-sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
-
-# Fedora
-sudo dnf install python3-gobject gtk4 libadwaita
-
-# Arch
-sudo pacman -S python-gobject gtk4 libadwaita
-```
-
-Then install for the current user:
+The installer detects `apt`, `dnf`, or `pacman` and installs missing UI
+dependencies. It asks for `sudo` only for system packages; the installer itself
+must run as the desktop user:
 
 ```bash
 cd linux
@@ -64,10 +53,24 @@ chmod +x install.sh uninstall.sh build-extension.sh
 ./install.sh
 ```
 
-If GNOME cannot enable the extension immediately, log out and back in and run:
+This command installs a new copy or updates an existing one, installs the
+Applications launcher, enables the extension, and preserves `~/.aws` and the app
+settings. Useful maintenance commands:
 
 ```bash
-gnome-extensions enable aws-mfa-login@local
+./install.sh --check       # exit 1 when an install/update is needed
+./install.sh --force       # reinstall the current version
+./install.sh --no-deps     # never invoke sudo/package manager
+./install.sh --uninstall   # remove the UI and preserve AWS data/settings
+```
+
+On Wayland, log out and back in after a new installation or update so GNOME Shell
+loads the new metadata and code. This is especially important when upgrading from
+the old Shell-51-only package: the running Shell may continue to report
+**Out of date** until the next session. Then verify with:
+
+```bash
+gnome-extensions info aws-mfa-login@local
 ```
 
 Open the standalone interface from the Applications overview by searching for
@@ -83,7 +86,7 @@ cd linux
 Output:
 
 ```text
-linux/dist/AWS-MFA-Login-<version>-gnome-shell-51.zip
+linux/dist/AWS-MFA-Login-<version>-gnome-shell-46-51.zip
 ```
 
 The zip has the GNOME extension layout (`metadata.json` at its root) and can be
@@ -91,7 +94,7 @@ installed with:
 
 ```bash
 gnome-extensions install --force \
-  dist/AWS-MFA-Login-1.9.1-gnome-shell-51.zip
+  dist/AWS-MFA-Login-1.9.1-gnome-shell-46-51.zip
 ```
 
 The Applications launcher is installed by `install.sh`, because the GNOME extension
@@ -105,7 +108,7 @@ Backend tests run on any platform with Python 3:
 python3 -m unittest discover -s linux/tests -v
 ```
 
-On GNOME 51, monitor extension output with:
+On GNOME 46–51, monitor extension output with:
 
 ```bash
 journalctl --user -f -o cat /usr/bin/gnome-shell
@@ -142,4 +145,4 @@ AWS credentials never enter the GNOME Shell process or command-line arguments.
 - The extension and helper run entirely as the signed-in user and never invoke
   `sudo` or modify system files.
 - Before organization-wide deployment, test the package on the exact GNOME Shell
-  51 distribution build and submit it to the GNOME Extensions review process.
+  distribution build and submit it to the GNOME Extensions review process.

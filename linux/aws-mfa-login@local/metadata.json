@@ -2,7 +2,7 @@
   "uuid": "aws-mfa-login@local",
   "name": "AWS MFA Login",
   "description": "Manage MFA-backed AWS sessions from the GNOME top bar.",
-  "version": 1,
-  "shell-version": ["51"],
+  "version": 2,
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
   "url": "https://github.com/yadox666/aws_mfa_login"
 }
